@@ -264,8 +264,8 @@ def main():
     ap.add_argument("--hash", type=rapfi.parse_bytes, default=rapfi.parse_bytes("1G"))
     args = ap.parse_args()
     Handler.engines = Engines(args.threads, args.hash)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, directory=TRAINER_DIR))
-    print(f"Trainer at http://127.0.0.1:{args.port}/trainer.html (Rapfi, {args.threads} threads)", flush=True)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, directory=HERE))
+    print(f"Trainer at http://127.0.0.1:{args.port}/ (Rapfi, {args.threads} threads)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

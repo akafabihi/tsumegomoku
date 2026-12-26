@@ -7,23 +7,27 @@ In **Standard Gomoku**, both Black and White win by making an exact line of five
 ## Quick start
 
 ### 1. Browser / GitHub Pages (Rapfi WASM, zero install)
-Deploy this repository with GitHub Pages (or run `python3 -m http.server 8000` in the repo root) and open `index.html`.
+Deploy this repository with GitHub Pages (or run `python3 -m http.server 8000` in the repo root) and open `/` (`index.html`).
 - Automatically loads **Rapfi 0.43.01 WASM** (`rapfi-single-simd128` + `mix9svq` NNUE) in a Web Worker for wrong-move refutations and live Multi-PV analysis.
 
 ### 2. Local native Rapfi (multi-threaded, fastest)
 ```bash
 python3 serve.py
 ```
-Then open `http://127.0.0.1:8765/trainer.html`. It automatically uses native Rapfi (8 threads) and syncs your results to `trainer/progress.json`.
+Then open `http://127.0.0.1:8765/`. It automatically uses native Rapfi (8 threads) and syncs your results to `trainer/progress.json`.
 
 ## Contents
-- `index.html`: redirects to `trainer/trainer.html`
-- `trainer/trainer.html`: Lichess-style dark/light Gomoku & Renju puzzle trainer
+- `index.html`: Lichess-style dark/light Gomoku & Renju puzzle trainer (desktop and mobile)
 - `trainer/puzzles.js`: verified exact VCF/VCT puzzles
 - `trainer/rules.js`: Freestyle, Standard, and Renju rules
 - `trainer/rapfi_wasm.js` & `trainer/rapfi_worker.js`: browser Rapfi WASM Web Worker client
 - `trainer/wasm/`: Rapfi 0.43.01 WASM binaries (`single-simd128`, `multi-simd128`) and `rapfi.data` (`mix9svq` NNUE)
 - `serve.py` & `engine/`: local HTTP server and native Linux Rapfi binaries
+
+## To-Do
+- Opening trainer and interactive opening book explorer
+- Curated Renju tactical puzzle set
+- Documentation of the self-play and puzzle generation pipeline
 
 ## Acknowledgements & Credits
 

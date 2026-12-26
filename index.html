@@ -1,11 +1,2132 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta http-equiv="refresh" content="0; url=trainer/trainer.html">
-  <title>Tsumegomoku</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tsumegomoku</title>
+<link rel="icon" href="trainer/icon.svg">
+<style>
+  :root {
+    color-scheme: dark;
+    --font: "Noto Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --bg: #11100e;
+    --bg-top: #211f1b;
+    --box: #1b1a18;
+    --box2: #252422;
+    --box-hover: #2f2d2a;
+    --line: #2a2825;
+    --line-strong: #3b3935;
+    --text: #bababa;
+    --strong: #e8e6e3;
+    --dim: #8a8884;
+    --blue: #3692e7;
+    --blue-hover: #4ea0ec;
+    --ok: #629924;
+    --ok-bright: #7fb339;
+    --warn: #e6a817;
+    --err: #dc3545;
+    --err-bright: #f87171;
+    --r-box: 6px;
+    --r-ctrl: 4px;
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+  body.light {
+    color-scheme: light;
+    --bg: #edebe9;
+    --bg-top: #e2dfdb;
+    --box: #ffffff;
+    --box2: #f7f6f5;
+    --box-hover: #eeecea;
+    --line: #dfddd9;
+    --line-strong: #ccc9c4;
+    --text: #3d3b38;
+    --strong: #181715;
+    --dim: #73706c;
+    --blue: #1b78d0;
+    --blue-hover: #2b87de;
+    --ok: #4d7c0f;
+    --ok-bright: #166534;
+    --warn: #b45309;
+    --err: #c81e1e;
+    --err-bright: #b91c1c;
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: linear-gradient(180deg, var(--bg-top) 0px, var(--bg) 160px) no-repeat var(--bg);
+    color: var(--text);
+    font-family: var(--font); font-size: 14.5px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font-family: inherit; }
+  [hidden] { display: none !important; }
+
+  /* ---------- top header (seamless Lichess dark header) ---------- */
+  .topbar {
+    height: 48px; padding: 0 20px;
+    background: transparent;
+    display: flex; align-items: stretch; justify-content: space-between; gap: 16px;
+  }
+  .topbar-left, .topbar-right { display: flex; align-items: stretch; gap: 4px; }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    padding-right: 16px; color: var(--strong);
+    font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
+    user-select: none;
+  }
+  .brand-icon { width: 26px; height: 26px; flex-shrink: 0; }
+  .nav-tab {
+    background: none; border: 0; color: var(--text);
+    padding: 0 14px; font-size: 13px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.04em;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    border-bottom: 2px solid transparent; transition: background 0.1s, color 0.1s;
+  }
+  .nav-tab:hover { background: var(--box2); color: var(--strong); }
+  .nav-tab.active { color: var(--strong); background: var(--box2); border-bottom-color: var(--blue); }
+
+  .top-pill-group { display: flex; align-items: center; gap: 10px; }
+  .rule-tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: var(--r-ctrl);
+    background: var(--box2); border: 1px solid var(--line);
+    font-size: 12.5px; font-weight: 600; color: var(--strong);
+  }
+  .rule-tag .dim { color: var(--dim); font-weight: 500; }
+  .eng-dot-wrap {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12.5px; color: var(--dim); padding: 0 6px;
+  }
+  .eng-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--dim);
+  }
+  .eng-dot.on { background: var(--ok-bright); box-shadow: 0 0 6px rgba(127, 179, 57, 0.6); }
+
+  /* ---------- 3-column desktop workspace (Lichess layout) ---------- */
+  .shell {
+    height: calc(100vh - 48px);
+    display: grid;
+    grid-template-columns: 268px minmax(0, 1fr) 360px;
+    gap: 18px;
+    padding: 16px 20px;
+    max-width: 1680px;
+    margin: 0 auto;
+    align-items: stretch;
+  }
+
+  /* ---------- shared card ---------- */
+  .card {
+    background: var(--box);
+    border-radius: var(--r-box);
+    box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .card-pad { padding: 14px 16px; }
+  .card-title {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--dim); margin-bottom: 10px;
+  }
+
+  /* ---------- left rail (Lichess puzzle info & controls) ---------- */
+  .left-col {
+    display: flex; flex-direction: column; gap: 12px;
+    min-height: 0; overflow-y: auto; padding-right: 2px;
+  }
+  .puzzle-head {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px 16px; border-bottom: 1px solid var(--line);
+  }
+  .puzzle-target {
+    width: 34px; height: 34px; flex-shrink: 0; color: var(--dim); margin-top: 2px;
+  }
+  .puzzle-head-info { flex: 1; min-width: 0; }
+  .puzzle-id-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .puzzle-id { font-size: 16px; font-weight: 700; color: var(--strong); }
+  .puzzle-id span { color: var(--blue); }
+  .fav-btn {
+    border: 0; background: none; cursor: pointer;
+    font-size: 20px; line-height: 1; padding: 2px 4px; color: var(--dim);
+    transition: transform 0.1s, color 0.1s;
+  }
+  .fav-btn.on { color: #eab308; }
+  .fav-btn:hover { transform: scale(1.15); color: #eab308; }
+
+  .meta-grid {
+    display: grid; grid-template-columns: auto 1fr; gap: 6px 12px;
+    padding: 12px 16px; font-size: 13.5px; align-items: center;
+  }
+  .meta-k { color: var(--dim); font-size: 12.5px; }
+  .meta-v { color: var(--strong); font-weight: 500; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .badge {
+    display: inline-flex; align-items: center; padding: 2px 8px;
+    border-radius: 3px; font-size: 11.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.03em;
+  }
+  .badge.l-very-easy { background: rgba(98, 153, 36, 0.18); color: #84cc16; }
+  .badge.l-easy { background: rgba(54, 146, 231, 0.18); color: #60a5fa; }
+  .badge.l-medium { background: rgba(230, 168, 23, 0.18); color: #fbbf24; }
+  .badge.l-hard { background: rgba(220, 53, 69, 0.18); color: #f87171; }
+  body.light .badge.l-very-easy { color: #3f6212; }
+  body.light .badge.l-easy { color: #1d4ed8; }
+  body.light .badge.l-medium { color: #92400e; }
+  body.light .badge.l-hard { color: #991b1b; }
+
+  .badge.s-solved { background: rgba(98, 153, 36, 0.2); color: #84cc16; }
+  .badge.s-retried { background: rgba(230, 168, 23, 0.2); color: #fbbf24; }
+  .badge.s-failed { background: rgba(220, 53, 69, 0.2); color: #f87171; }
+  body.light .badge.s-solved { color: #166534; }
+  body.light .badge.s-retried { color: #92400e; }
+  body.light .badge.s-failed { color: #991b1b; }
+
+  .badge.kind { background: var(--box2); color: var(--strong); border: 1px solid var(--line); }
+
+  .nav-puzzle-stack { display: flex; flex-direction: column; gap: 8px; }
+  .nav-puzzle-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* Lichess-style toggle switch */
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    cursor: pointer; font-size: 13.5px; color: var(--text); user-select: none;
+  }
+  .switch-row input { display: none; }
+  .switch-track {
+    width: 36px; height: 20px; border-radius: 999px; flex-shrink: 0;
+    background: var(--box2); border: 1px solid var(--line-strong);
+    position: relative; transition: background 0.15s, border-color 0.15s;
+  }
+  .switch-track::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--dim); transition: transform 0.15s, background 0.15s;
+  }
+  .switch-row input:checked + .switch-track { background: var(--blue); border-color: var(--blue); }
+  .switch-row input:checked + .switch-track::after { transform: translateX(16px); background: #fff; }
+
+  .link-card {
+    display: block; width: 100%; text-align: left;
+    background: var(--box); border: 1px solid var(--line); border-radius: var(--r-box);
+    padding: 13px 16px; cursor: pointer; color: var(--text);
+    box-shadow: var(--shadow); transition: background 0.1s;
+  }
+  .link-card:hover { background: var(--box2); }
+  .link-card-title { color: var(--blue); font-size: 14.5px; font-weight: 600; margin-bottom: 4px; }
+  .link-card-sub { font-size: 12.5px; color: var(--dim); line-height: 1.4; }
+
+  /* ---------- center column: board ---------- */
+  .board-col {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 0; min-height: 0; height: 100%; position: relative;
+  }
+  .board-wrap {
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    min-width: 0; min-height: 0;
+    position: relative;
+  }
+  #hover-stone {
+    position: absolute; top: 0; left: 0;
+    border-radius: 50%; pointer-events: none;
+    opacity: 0; will-change: transform;
+    z-index: 2;
+  }
+  #board-svg {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    width: auto; height: 100%;
+    aspect-ratio: 1 / 1;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    font-family: var(--font);
+  }
+
+  .toast-msg {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    background: var(--box2); color: var(--strong); border: 1px solid var(--line-strong);
+    padding: 6px 14px; border-radius: var(--r-ctrl); font-size: 13px; font-weight: 600;
+    box-shadow: var(--shadow); pointer-events: none; white-space: nowrap;
+  }
+  .toast-msg:empty { display: none; }
+  .toast-msg.err { border-color: var(--err); color: var(--err-bright); }
+  .toast-msg.ok { border-color: var(--ok); color: var(--ok-bright); }
+
+  /* ---------- right column (Lichess moves + Your turn + nav bar + analysis) ---------- */
+  .right-col {
+    display: flex; flex-direction: column; gap: 12px;
+    min-height: 0; height: 100%; overflow-y: auto;
+  }
+  .main-right-card {
+    display: flex; flex-direction: column;
+    flex: 1 1 auto; min-height: 360px;
+  }
+
+  /* Gomoku move chip list (preserved, styled in Lichess dark/light surface) */
+  .moves-head {
+    padding: 10px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--box2);
+  }
+  .moves-head-title {
+    font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--dim);
+  }
+  .tree-pane {
+    flex: 1 1 140px; min-height: 110px; max-height: 260px;
+    overflow-y: auto; padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .notation-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 3px; line-height: 1.75; }
+  .ply-num { color: var(--dim); font-size: 12.5px; font-weight: 600; margin-left: 5px; }
+  .move-chip {
+    display: inline-block; padding: 2px 7px; border-radius: 3px;
+    cursor: pointer; font-size: 14px; font-weight: 600; color: var(--strong);
+  }
+  .move-chip:hover { background: var(--box-hover); }
+  .move-chip.future { color: var(--dim); font-weight: 500; }
+  .move-chip.root { color: var(--dim); font-weight: 600; }
+  .move-chip.current { background: var(--blue); color: #ffffff; }
+
+  /* Lichess "Your turn" prompt + feedback block (slightly lifted #252422 over #1b1a18) */
+  .turn-box {
+    padding: 20px 18px;
+    display: flex; flex-direction: column; gap: 12px;
+    background: var(--box2);
+    flex: 0 0 auto;
+  }
+  .turn-hero { display: flex; align-items: center; gap: 14px; }
+  .turn-stone {
+    width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  }
+  .turn-stone.black {
+    background: radial-gradient(circle at 32% 30%, #444 0%, #111 65%, #000 100%);
+    border: 1.5px solid #555;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  }
+  .turn-stone.white {
+    background: radial-gradient(circle at 32% 30%, #ffffff 0%, #e5e5e5 70%, #cfcfcf 100%);
+    border: 1.5px solid #888;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  }
+  .turn-title { font-size: 17px; font-weight: 700; color: var(--strong); line-height: 1.25; }
+  .turn-sub { font-size: 13.5px; color: var(--dim); margin-top: 2px; }
+
+  .fb-box {
+    padding: 10px 12px; border-radius: var(--r-ctrl);
+    background: var(--box2); border-left: 3px solid var(--line-strong);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .fb-box.empty { display: none; }
+  .fb-box.good { border-left-color: var(--ok-bright); }
+  .fb-box.slow { border-left-color: var(--warn); }
+  .fb-box.bad { border-left-color: var(--err); }
+  .fb-msg { font-size: 14.5px; font-weight: 700; color: var(--strong); }
+  .fb-msg.good { color: var(--ok-bright); }
+  .fb-msg.slow { color: var(--warn); }
+  .fb-msg.bad { color: var(--err-bright); }
+  .fb-sub { font-size: 13px; color: var(--text); line-height: 1.45; }
+
+  /* Lichess-style action links (GET A HINT / VIEW THE SOLUTION) + secondary controls */
+  .action-links {
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    padding-top: 4px;
+  }
+  .link-btn {
+    background: none; border: 0; padding: 6px 4px; cursor: pointer;
+    font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--blue); transition: color 0.1s;
+  }
+  .link-btn:hover:not(:disabled) { color: var(--blue-hover); text-decoration: underline; }
+  .link-btn:disabled { opacity: 0.35; cursor: default; }
+
+  .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  /* Bottom move navigation strip (sits cleanly under the card on page bg, like Lichess) */
+  .move-nav {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    background: transparent;
+    border-radius: var(--r-box);
+    flex: 0 0 auto;
+  }
+  .move-nav button {
+    background: none; border: 0; color: var(--dim);
+    height: 38px; cursor: pointer; border-radius: var(--r-ctrl);
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.1s, color 0.1s;
+  }
+  .move-nav button:hover:not(:disabled) { background: var(--box2); color: var(--strong); }
+  .move-nav button:disabled { opacity: 0.3; cursor: default; }
+  .move-nav svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- buttons & inputs ---------- */
+  .btn {
+    background: var(--box2); color: var(--strong);
+    border: 1px solid var(--line-strong); border-radius: var(--r-ctrl);
+    padding: 7px 13px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 34px; transition: background 0.1s, border-color 0.1s;
+  }
+  .btn:hover:not(:disabled) { background: var(--box-hover); }
+  .btn:disabled { opacity: 0.38; cursor: default; }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+  .btn.primary:hover:not(:disabled) { background: var(--blue-hover); border-color: var(--blue-hover); }
+  .btn.active { border-color: var(--blue); background: rgba(54, 146, 231, 0.18); color: var(--strong); }
+  .btn.small { min-height: 28px; padding: 3px 9px; font-size: 12.5px; }
+
+  .sel {
+    background: var(--box2); color: var(--strong);
+    border: 1px solid var(--line-strong); border-radius: var(--r-ctrl);
+    padding: 5px 8px; font-size: 13.5px; min-height: 32px;
+  }
+  .sel:focus { outline: none; border-color: var(--blue); }
+  .field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+  .hint { font-size: 12.5px; color: var(--dim); }
+
+  /* ---------- Rapfi analysis card ---------- */
+  .ana-card { flex: 0 0 auto; }
+  .ana-head {
+    padding: 10px 14px; background: var(--box2); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .ana-head .grow { flex: 1; }
+  .pv-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .pv-table td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  .pv-table tr { cursor: pointer; }
+  .pv-table tr:hover td { background: var(--box2); }
+  .pv-table .pv-mv { font-weight: 700; color: var(--strong); white-space: nowrap; width: 52px; }
+  .pv-table .pv-ev { white-space: nowrap; width: 88px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pv-table .pv-ev.win { color: var(--ok-bright); }
+  .pv-table .pv-ev.loss { color: var(--err-bright); }
+  .pv-table .pv-ln { color: var(--dim); word-break: break-word; font-size: 12.5px; }
+  .ana-stats {
+    padding: 8px 14px; border-top: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 6px 14px;
+    font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums;
+  }
+  .ana-stats b { color: var(--strong); font-weight: 600; }
+
+  /* ---------- modal drawer (Puzzles / Settings / Help) ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 48px 0 0 0; z-index: 40;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex; justify-content: flex-end;
+  }
+  .drawer {
+    width: min(560px, 94vw); height: 100%;
+    background: var(--box); border-left: 1px solid var(--line);
+    display: flex; flex-direction: column; box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+  }
+  .drawer-head {
+    padding: 14px 18px; background: var(--box2); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .drawer-title { font-size: 16px; font-weight: 700; color: var(--strong); }
+  .drawer-body {
+    flex: 1; overflow-y: auto; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+
+  .field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .toggle-list { display: flex; flex-direction: column; gap: 10px; }
+  label.chk { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; color: var(--strong); }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--blue); cursor: pointer; }
+  input[type="range"] { accent-color: var(--blue); width: 140px; }
+
+  /* Board color palette swatches */
+  .palette-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .swatch-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 10px; border-radius: var(--r-ctrl);
+    background: var(--box2); border: 1.5px solid var(--line-strong);
+    color: var(--strong); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .swatch-btn:hover { border-color: var(--text); }
+  .swatch-btn.active { border-color: var(--blue); background: rgba(54, 146, 231, 0.15); }
+  .swatch-chip {
+    width: 16px; height: 16px; border-radius: 3px;
+    border: 1px solid rgba(0, 0, 0, 0.35); flex-shrink: 0;
+  }
+  input[type="color"] {
+    width: 32px; height: 28px; padding: 2px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-ctrl);
+    background: var(--box2); cursor: pointer;
+  }
+
+  /* Puzzle chips in drawer */
+  .plist { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pchip {
+    min-width: 44px; height: 32px; border-radius: var(--r-ctrl);
+    border: 1px solid var(--line-strong); background: var(--box2); color: var(--strong);
+    font-weight: 600; font-size: 13px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0 8px;
+  }
+  .pchip:hover { background: var(--box-hover); }
+  .pchip.solved { background: rgba(98, 153, 36, 0.25); border-color: #629924; color: #a3e635; }
+  .pchip.retried { background: rgba(230, 168, 23, 0.25); border-color: #d97706; color: #fcd34d; }
+  .pchip.failed { background: rgba(220, 53, 69, 0.25); border-color: #dc2626; color: #fca5a5; }
+  body.light .pchip.solved { background: #dcfce7; color: #14532d; }
+  body.light .pchip.retried { background: #fef3c7; color: #78350f; }
+  body.light .pchip.failed { background: #fee2e2; color: #7f1d1d; }
+  .pchip.current { outline: 2px solid var(--blue); outline-offset: 1px; }
+  .pchip .fav-mark { color: #eab308; margin-left: 3px; font-size: 11px; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--dim); }
+  .legend span::before {
+    content: ""; display: inline-block; width: 10px; height: 10px;
+    border-radius: 2px; margin-right: 5px; vertical-align: -1px;
+    border: 1px solid var(--line-strong);
+  }
+  .legend .l-s::before { background: #629924; }
+  .legend .l-r::before { background: #d97706; }
+  .legend .l-f::before { background: #dc2626; }
+  .legend .l-n::before { background: transparent; }
+  .save-status { font-size: 12.5px; color: var(--dim); }
+  .save-status.off { color: var(--warn); }
+
+  .about { font-size: 13.5px; color: var(--text); line-height: 1.55; }
+  .about p { margin: 0 0 10px 0; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: var(--box2); padding: 1px 5px; border-radius: 3px; color: var(--strong); }
+
+  /* ---------- responsive tablet & mobile layout ---------- */
+  @media (max-width: 1120px) {
+    html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+    .shell {
+      height: auto;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      gap: 14px;
+      padding: 12px 14px 24px;
+    }
+    .board-col { grid-column: 1; grid-row: 1; height: auto; }
+    .right-col { grid-column: 2; grid-row: 1; height: auto; overflow-y: visible; }
+    .left-col {
+      grid-column: 1 / -1; grid-row: 2;
+      overflow-y: visible; padding-right: 0;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      align-items: start;
+    }
+    .board-wrap { height: auto; }
+    #board-svg { width: 100%; height: auto; max-width: min(100%, 76vh); }
+  }
+
+  @media (max-width: 900px) {
+    .topbar { height: auto; min-height: 46px; padding: 4px 10px; gap: 6px; flex-wrap: wrap; }
+    .brand { padding-right: 6px; font-size: 16px; gap: 8px; }
+    .nav-tab { padding: 0 10px; font-size: 12px; min-height: 36px; }
+    .rule-tag { display: none; }
+    .shell {
+      display: flex; flex-direction: column;
+      gap: 12px; padding: 8px 10px 24px;
+    }
+    .board-col { order: 1; width: 100%; }
+    .right-col { order: 2; width: 100%; }
+    .left-col { order: 3; width: 100%; display: flex; flex-direction: column; }
+    #board-svg { width: 100%; height: auto; max-width: min(100%, 74vh); }
+    .main-right-card { min-height: 0; }
+    .turn-box { padding: 14px; gap: 10px; }
+    .tree-pane { max-height: 150px; min-height: 64px; flex: 0 1 auto; }
+    .btn { min-height: 40px; }
+    .move-nav button { height: 42px; }
+    .modal-backdrop { inset: 0; }
+    .drawer { width: 100vw; max-width: 100vw; border-left: 0; }
+  }
+
+  @media (max-width: 560px) {
+    .brand span { display: none; }
+    .topbar { padding: 4px 8px; }
+    .nav-tab { padding: 0 8px; font-size: 11.5px; letter-spacing: 0.02em; }
+    .eng-dot-wrap { font-size: 11.5px; padding: 0 2px; }
+    #btn-theme { min-height: 32px; padding: 4px 8px; font-size: 12px; }
+    .turn-title { font-size: 15.5px; }
+    .turn-stone { width: 28px; height: 28px; }
+  }
+</style>
 </head>
 <body>
-  <p>Redirecting to <a href="trainer/trainer.html">Tsumegomoku Puzzle Trainer</a>…</p>
+
+<header class="topbar">
+  <div class="topbar-left">
+    <div class="brand">
+      <img class="brand-icon" src="trainer/icon.svg" alt="" width="26" height="26">
+      <span>Gomoku Trainer</span>
+    </div>
+    <button class="nav-tab" id="tab-puzzles">Puzzles</button>
+    <button class="nav-tab" id="tab-settings">Settings</button>
+    <button class="nav-tab" id="tab-help">Help</button>
+  </div>
+  <div class="topbar-right">
+    <div class="top-pill-group">
+      <div class="rule-tag" id="top-rule-tag"><span id="top-rule-name">Standard</span><span class="dim">15×15</span></div>
+      <div class="eng-dot-wrap" id="top-eng-wrap" title="Local Rapfi engine status">
+        <span class="eng-dot" id="top-eng-dot"></span>
+        <span id="top-eng-label">Rapfi off</span>
+      </div>
+      <button class="btn small" id="btn-theme" title="Switch dark / light theme">Light</button>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+  <!-- LEFT RAIL: Lichess-style puzzle info & navigation cards -->
+  <aside class="left-col">
+    <div class="card">
+      <div class="puzzle-head">
+        <svg class="puzzle-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+        </svg>
+        <div class="puzzle-head-info">
+          <div class="puzzle-id-row">
+            <div class="puzzle-id">Puzzle <span id="meta-id">#1</span></div>
+            <button class="fav-btn" id="btn-fav" title="Toggle favourite (F)">☆</button>
+          </div>
+          <div id="meta-source" class="hint" style="margin-top:3px;"></div>
+        </div>
+      </div>
+      <div class="meta-grid">
+        <span class="meta-k">Rule</span>
+        <span class="meta-v" id="meta-rule">Standard gomoku</span>
+        <span class="meta-k">Type</span>
+        <span class="meta-v" id="meta-type"></span>
+        <span class="meta-k" id="meta-len-k">Length</span>
+        <span class="meta-v" id="meta-len"></span>
+        <span class="meta-k" id="meta-res-k" hidden>Result</span>
+        <span class="meta-v" id="meta-res" hidden></span>
+      </div>
+    </div>
+
+    <div class="card card-pad nav-puzzle-stack">
+      <button class="btn primary" id="btn-next-puzzle" title="Next puzzle (N)">Next puzzle</button>
+      <div class="nav-puzzle-row">
+        <button class="btn" id="btn-prev-puzzle" title="Previous puzzle">Previous</button>
+        <button class="btn" id="btn-random-puzzle" title="Random unsolved puzzle (X)">Random</button>
+      </div>
+    </div>
+
+    <button class="link-card" id="btn-open-puzzles">
+      <div class="link-card-title">« Puzzle List &amp; Filters</div>
+      <div class="link-card-sub" id="filter-summary">Filter by rule, side, difficulty, length, or favourites.</div>
+    </button>
+
+    <div class="card card-pad">
+      <label class="switch-row" title="After solving, jump straight to the next puzzle">
+        <span>Jump to next puzzle immediately</span>
+        <input type="checkbox" id="chk-auto-next">
+        <span class="switch-track"></span>
+      </label>
+    </div>
+  </aside>
+
+  <!-- CENTER: 15x15 Gomoku SVG board -->
+  <section class="board-col">
+    <div class="board-wrap" id="board-wrap">
+      <svg id="board-svg" viewBox="0 0 846 846" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="hover-stone"></div>
+    </div>
+    <div class="toast-msg" id="status-msg"></div>
+  </section>
+
+  <!-- RIGHT RAIL: Gomoku move chips + Lichess "Your turn" box + nav strip + Rapfi analysis -->
+  <aside class="right-col">
+    <div class="card main-right-card">
+      <div class="moves-head">
+        <span class="moves-head-title">Puzzle moves</span>
+      </div>
+      <div class="tree-pane" id="tree-pane"></div>
+
+      <div class="turn-box">
+        <div class="turn-hero">
+          <span class="turn-stone black" id="turn-stone"></span>
+          <div>
+            <div class="turn-title" id="verdict-main">Your turn</div>
+            <div class="turn-sub" id="verdict-sub">Find the forced win.</div>
+          </div>
+        </div>
+
+        <div class="fb-box empty" id="fb-box">
+          <div class="fb-msg" id="fb-msg"></div>
+          <div class="fb-sub" id="fb-sub"></div>
+        </div>
+
+        <div class="action-links" id="solve-links">
+          <button class="link-btn" id="btn-hint" title="Mark the fastest move (H)">Get a hint</button>
+          <button class="link-btn" id="btn-solution" title="Play the fastest line">View the solution</button>
+          <button class="link-btn" id="btn-explore" title="Stop solving and play freely (E)">Explore</button>
+        </div>
+
+        <div class="ctrl-row" id="explore-controls" hidden>
+          <button class="btn" id="btn-takeback" title="Undo the wrong move and keep solving (T)" hidden>Take back</button>
+          <button class="btn" id="btn-retry" title="Start this puzzle again (R)" hidden>Retry</button>
+          <label class="field" id="eng-side-wrap" hidden>Rapfi plays
+            <select class="sel" id="sel-engine-side" title="Rapfi answers automatically for this side">
+              <option value="none">Off</option>
+              <option value="black">Black</option>
+              <option value="white">White</option>
+            </select>
+          </label>
+          <button class="btn" id="btn-engine" title="Rapfi plays a move for the side to move (G)" hidden>Rapfi move</button>
+          <span class="hint" id="eng-off" hidden>Rapfi is off. Launch via Gomoku Trainer or code/serve_trainer.py.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="move-nav">
+      <button id="btn-first" title="Puzzle start (Home)" aria-label="Puzzle start">
+        <svg viewBox="0 0 24 24"><line x1="6" y1="5" x2="6" y2="19"/><polyline points="17 18 10 12 17 6"/></svg>
+      </button>
+      <button id="btn-prev" title="Previous move (←)" aria-label="Previous move">
+        <svg viewBox="0 0 24 24"><polyline points="15 18 8 12 15 6"/></svg>
+      </button>
+      <button id="btn-next" title="Next move (→)" aria-label="Next move">
+        <svg viewBox="0 0 24 24"><polyline points="9 18 16 12 9 6"/></svg>
+      </button>
+      <button id="btn-last" title="Latest move (End)" aria-label="Latest move">
+        <svg viewBox="0 0 24 24"><polyline points="7 18 14 12 7 6"/><line x1="18" y1="5" x2="18" y2="19"/></svg>
+      </button>
+    </div>
+
+    <div class="card ana-card" id="ana-pane" hidden>
+      <div class="ana-head">
+        <span class="moves-head-title">Rapfi analysis</span>
+        <span class="grow"></span>
+        <label class="field" title="Number of principal lines">Lines
+          <select class="sel" id="ana-lines">
+            <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option>
+          </select>
+        </label>
+        <label class="field" title="Node limit (0 = unlimited)">Nodes
+          <select class="sel" id="ana-nodes">
+            <option value="1000000">1M</option><option value="10000000">10M</option>
+            <option value="100000000" selected>100M</option><option value="1000000000">1000M</option>
+            <option value="0">no limit</option>
+          </select>
+        </label>
+        <button class="btn small" id="btn-ana" title="Start or stop analysis (A)">Start</button>
+      </div>
+      <table class="pv-table" id="ana-table"></table>
+      <div class="ana-stats" id="ana-status"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- SLIDE-OVER DRAWER FOR PUZZLES / SETTINGS / HELP -->
+<div class="modal-backdrop" id="modal-backdrop" hidden>
+  <div class="drawer" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <span class="drawer-title" id="drawer-title">Puzzles</span>
+      <button class="btn small" id="btn-close-drawer" title="Close (Esc)">Close</button>
+    </div>
+
+    <div class="drawer-body" id="panel-puzzles" hidden>
+      <div class="field-row">
+        <select class="sel" id="f-rule" title="Rule">
+          <option value="all">Both rules</option>
+          <option value="standard">Standard</option>
+          <option value="renju">Renju</option>
+        </select>
+        <select class="sel" id="f-side" title="Side to play">
+          <option value="all">Both sides</option>
+          <option value="black">Black to play</option>
+          <option value="white">White to play</option>
+        </select>
+        <select class="sel" id="f-level" title="Difficulty">
+          <option value="all">Any difficulty</option>
+          <option value="very easy">Very easy</option>
+          <option value="easy">Easy</option>
+          <option value="medium">Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+        <select class="sel" id="f-fav" title="Favourites filter">
+          <option value="all">All puzzles</option>
+          <option value="fav">Favourites ★</option>
+        </select>
+        <select class="sel" id="f-kind" title="Kind">
+          <option value="all">VCF and VCT</option>
+          <option value="VCF">VCF only</option>
+          <option value="VCT">VCT only</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <span class="hint">Length from</span>
+        <select class="sel" id="f-min"></select>
+        <span class="hint">to</span>
+        <select class="sel" id="f-max"></select>
+      </div>
+      <div class="plist" id="plist"></div>
+      <div class="legend">
+        <span class="l-s">solved first try</span>
+        <span class="l-r">solved with help</span>
+        <span class="l-f">not solved</span>
+        <span class="l-n">unsolved</span>
+      </div>
+      <div class="field-row">
+        <button class="btn small" id="btn-export-progress">Export progress</button>
+        <button class="btn small" id="btn-import-progress">Import progress</button>
+        <button class="btn small" id="btn-reset-progress">Reset progress</button>
+        <input type="file" id="in-import-progress" accept=".json,application/json" hidden>
+      </div>
+      <div class="save-status" id="save-status"></div>
+    </div>
+
+    <div class="drawer-body" id="panel-settings" hidden>
+      <div>
+        <div class="card-title">Board color</div>
+        <div class="palette-grid" id="board-palettes"></div>
+        <div class="field-row" style="margin-top:10px;">
+          <label class="field">Custom wood color <input type="color" id="in-board-color" value="#e0ad7a"></label>
+        </div>
+      </div>
+
+      <div>
+        <div class="card-title">Stone style</div>
+        <div class="palette-grid" id="stone-styles"></div>
+      </div>
+
+      <div>
+        <div class="card-title">Board display</div>
+        <div class="toggle-list">
+          <label class="chk"><input type="checkbox" id="chk-numbers" checked> Number the puzzle moves</label>
+          <label class="chk"><input type="checkbox" id="chk-coords" checked> Coordinates (left &amp; bottom)</label>
+          <label class="chk"><input type="checkbox" id="chk-forbid" checked> Forbidden points (renju)</label>
+          <label class="chk"><input type="checkbox" id="chk-hover" checked> Hover preview</label>
+          <label class="chk"><input type="checkbox" id="chk-zen"> Zen mode (hide length M)</label>
+          <label class="chk"><input type="checkbox" id="chk-marks" checked> Show winning moves when exploring</label>
+        </div>
+      </div>
+
+      <div>
+        <div class="card-title">Interface &amp; Engine</div>
+        <div class="field-row" style="margin-bottom:10px;">
+          <span class="field">Side panel text size
+            <button class="btn small" id="ui-minus" title="Smaller (-)">A−</button>
+            <span id="ui-scale-val" style="min-width:42px;text-align:center;color:var(--strong);font-weight:600;">100%</span>
+            <button class="btn small" id="ui-plus" title="Bigger (+)">A+</button>
+            <button class="btn small" id="ui-reset" title="Reset (0)">Reset</button>
+            <input type="hidden" id="in-ui-scale" value="100">
+          </span>
+        </div>
+        <div class="field-row" style="margin-bottom:10px;">
+          <label class="field">Reply delay <input type="range" id="in-delay" min="0" max="1500" step="100" value="500"> <span id="delay-val" style="color:var(--strong);">0.5 s</span></label>
+        </div>
+        <div class="field-row">
+          <label class="field">Rapfi nodes per move
+            <select class="sel" id="in-engine-nodes">
+              <option value="250000">250K</option>
+              <option value="1000000" selected>1M</option>
+              <option value="4000000">4M</option>
+              <option value="16000000">16M</option>
+              <option value="64000000">64M</option>
+            </select>
+          </label>
+          <span class="hint" id="engine-status"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-body" id="panel-help" hidden>
+      <div class="about">
+        <p>Each puzzle comes from a Rapfi self-play game. A length such as <b>M9</b> counts plies from the puzzle position, so in M9 the side to play places the 9th stone and makes five.</p>
+        <p>The exact solver in <code>code/puzzle_solver.cpp</code> runs on Rapfi's board and rule code. It proves that the win in M plies holds against every defence and that no four-and-threat win is shorter, cross-checked by Rapfi's full search.</p>
+        <p>Any move that still wins within <b>M + 4</b> plies counts as solved (marked slower). The defender always plays its longest defence.</p>
+        <p>When connected to <code>code/serve_trainer.py</code>, playing a wrong move keeps it on the board and lets Rapfi refute it. Use <b>Take back</b> (T) to retry, or continue exploring with live Rapfi analysis (A).</p>
+        <p><b>Shortcuts:</b> <code>←</code>/<code>→</code> step moves, <code>Home</code>/<code>End</code> jump start/end, <code>N</code> next puzzle, <code>X</code> random puzzle, <code>F</code> favourite, <code>H</code> hint, <code>R</code> retry, <code>E</code> explore, <code>T</code> take back, <code>G</code> Rapfi move, <code>A</code> toggle analysis, <code>-</code>/<code>+</code>/<code>0</code> text scale.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="trainer/rules.js"></script>
+<script src="trainer/puzzles.js"></script>
+<script src="trainer/rapfi_wasm.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  // ---------- geometry: left & bottom coordinates only ----------
+  const STEP = 54, R = 24.5, WOOD = 28;
+  const PAD_L = 56, PAD_R = 34, PAD_T = 34, PAD_B = 56;
+  const N = 15;
+  const { EMPTY, BLACK, WHITE, DIRS } = Rules;
+  const PROGRESS_KEY = "gr_trainer_progress_v2";
+  const SETTINGS_KEY = "gr_trainer_settings_v1";
+  const FAV_KEY = "gr_trainer_favorites_v2";
+  const GLOW = "#ef4444"; // red winning glow
+
+  const BOARD_PALETTES = [
+    { id: "kaya",      name: "Kaya Wood",   bg: "#e0ad7a", line: "#1c140d" },
+    { id: "golden",    name: "Golden Kaya", bg: "#ebb96a", line: "#23170b" },
+    { id: "walnut",    name: "Walnut",      bg: "#b88b61", line: "#1f140a" },
+    { id: "bamboo",    name: "Bamboo",      bg: "#d8c79e", line: "#241f14" },
+    { id: "matcha",    name: "Matcha",      bg: "#a5bd97", line: "#182414" },
+    { id: "slate",     name: "Slate",       bg: "#9ba8b4", line: "#141c24" },
+    { id: "parchment", name: "Parchment",   bg: "#e6dcc6", line: "#24201a" },
+  ];
+  const STONE_STYLES = [
+    { id: "slate",    name: "Slate & Shell", bFill: "url(#st-slate-b)",    wFill: "url(#st-slate-w)",    bStroke: "#0a0a0c", wStroke: "#a8a298", sw: 1.1, shadow: true,  shell: true },
+    { id: "glossy",   name: "Glossy Glass",  bFill: "url(#st-gloss-b)",    wFill: "url(#st-gloss-w)",    bStroke: "#0a0a0c", wStroke: "#b8bcc4", sw: 1.0, shadow: true,  gloss: true },
+    { id: "matte",    name: "Matte Ceramic", bFill: "url(#st-matte-b)",    wFill: "url(#st-matte-w)",    bStroke: "#141416", wStroke: "#b4b0a8", sw: 1.1, shadow: true },
+    { id: "flat",     name: "Flat",          bFill: "#141414",             wFill: "#ffffff",             bStroke: "#0a0a0a", wStroke: "#181818", sw: 1.6, shadow: false },
+    { id: "contrast", name: "High Contrast", bFill: "#050505",             wFill: "#ffffff",             bStroke: "#000000", wStroke: "#000000", sw: 2.3, shadow: false },
+  ];
+  let stoneStyleId = "slate";
+  const getStoneStyle = () => STONE_STYLES.find((s) => s.id === stoneStyleId) || STONE_STYLES[0];
+  let boardBg = BOARD_PALETTES[0].bg;
+  let boardLine = BOARD_PALETTES[0].line;
+
+  const $ = (id) => document.getElementById(id);
+  const svg = $("board-svg");
+  const PZ = window.PUZZLES || [];
+
+  // ---------- notation ----------
+  const colName = (x) => String.fromCharCode(97 + x);
+  const cellName = (x, y) => colName(x) + (y + 1);
+  function parseMoves(s) {
+    return (s.match(/[a-o](?:1[0-5]|[1-9])/g) || []).map((t) => ({ x: t.charCodeAt(0) - 97, y: parseInt(t.slice(1), 10) - 1 }));
+  }
+  const parseCell = (t) => ({ x: t.charCodeAt(0) - 97, y: parseInt(t.slice(1), 10) - 1 });
+  const nm = (c) => (c === BLACK ? "Black" : "White");
+  const ruleName = (r) => (r === "renju" ? "Renju" : r === "standard" ? "Standard gomoku" : "Freestyle");
+  const ruleShort = (r) => (r === "renju" ? "Renju" : r === "standard" ? "Standard" : "Freestyle");
+
+  // ---------- state ----------
+  const pKey = (p) => String((p && (p.src || p.id)) || "");
+  let progress = {};
+  let favorites = new Set();
+  try {
+    const rawP = localStorage.getItem(PROGRESS_KEY);
+    const rawF = localStorage.getItem(FAV_KEY);
+    if (rawP != null || rawF != null) {
+      progress = JSON.parse(rawP || "{}");
+      favorites = new Set(JSON.parse(rawF || "[]").map(String));
+    } else {
+      // One-time migration from v1 numeric IDs -> stable p.src keys (skip reused IDs > 220)
+      const oldP = JSON.parse(localStorage.getItem("gr_trainer_progress_v1") || "{}");
+      const oldF = JSON.parse(localStorage.getItem("gr_trainer_favorites_v1") || "[]");
+      const idToKey = new Map((window.PUZZLES || []).map((p) => [String(p.id), pKey(p)]));
+      for (const [k, v] of Object.entries(oldP)) {
+        if (/^\d+$/.test(k) && +k <= 220 && idToKey.has(k)) progress[idToKey.get(k)] = v;
+      }
+      for (const f of oldF) {
+        const ks = String(f);
+        if (/^\d+$/.test(ks) && +ks <= 220 && idToKey.has(ks)) favorites.add(idToKey.get(ks));
+      }
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+      localStorage.setItem(FAV_KEY, JSON.stringify([...favorites]));
+    }
+  } catch {}
+  let fileOK = false, fileSynced = false, saveTimer = null;
+  let engineMode = "none", engineStatusText = "Rapfi off";
+  let pIdx = 0;
+  let pre = [];
+  let line = [];
+  let node = null;
+  let state = "play";
+  let cursor = 0;
+  let hover = null;
+  let hintCell = null;
+  let mistakes = 0, usedHint = false;
+  let timers = [];
+  let engineOK = false;
+  let engineSide = null;
+  let thinking = false, thinkToken = 0;
+  let miss = null;
+  let revealed = false;
+
+  const P = () => PZ[pIdx];
+  const attColor = () => (P().side === "black" ? BLACK : WHITE);
+  const colorOfPly = (i) => (i % 2 === 0 ? BLACK : WHITE);
+
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+
+  function buildBoard(upTo) {
+    const b = new Int8Array(N * N);
+    pre.forEach((m, i) => { b[m.y * N + m.x] = colorOfPly(i) === BLACK ? BLACK : WHITE; });
+    for (let i = 0; i < upTo; i++) {
+      const m = line[i];
+      b[m.y * N + m.x] = colorOfPly(pre.length + i) === BLACK ? BLACK : WHITE;
+    }
+    return b;
+  }
+
+  function winCells(b, x, y, c, rule) {
+    const out = [];
+    for (const [dx, dy] of DIRS) {
+      const cells = [[x, y]];
+      for (const s of [1, -1]) {
+        let i = x + s * dx, j = y + s * dy;
+        while (i >= 0 && j >= 0 && i < N && j < N && b[j * N + i] === c) { cells.push([i, j]); i += s * dx; j += s * dy; }
+      }
+      const len = cells.length;
+      const ok = rule === "freestyle" ? len >= 5 : rule === "standard" ? len === 5 : (c === WHITE ? len >= 5 : len === 5);
+      if (ok) out.push(...cells);
+    }
+    return out;
+  }
+
+  const fastest = (nd) => {
+    let best = null;
+    for (const [mv, v] of Object.entries(nd || {})) if (!best || v.m < best.m) best = { mv, m: v.m };
+    return best;
+  };
+
+  // ---------- loading ----------
+  function loadPuzzle(i) {
+    if (PZ[pIdx] && (mistakes || usedHint) && !progress[pKey(P())]) setProgress("failed");
+    clearTimers();
+    pIdx = Math.max(0, Math.min(PZ.length - 1, i));
+    pre = parseMoves(P().moves);
+    line = []; node = P().tree; state = "play"; cursor = 0;
+    hintCell = null; mistakes = 0; usedHint = false;
+    resetEngineState();
+    feedback("", "", "");
+    saveSettings();
+    render();
+  }
+
+  function setProgress(st) {
+    const key = pKey(P()), old = progress[key];
+    const rank = { solved: 3, retried: 2, failed: 1 };
+    // Upgrade when you later solve a previously failed/retried puzzle, but never downgrade a solved one.
+    if (old && rank[st] <= rank[old]) return;
+    progress[key] = st;
+    saveProgress();
+  }
+
+  // ---------- saving progress ----------
+  const RESULTS = ["solved", "retried", "failed"];
+  function cleanProgress(o) {
+    const prog = {}, favs = [];
+    const idToKey = new Map(PZ.map((p) => [String(p.id), pKey(p)]));
+    const mapKey = (raw) => {
+      const s = String(raw);
+      if (/^\d+$/.test(s)) return (+s <= 220 && idToKey.has(s)) ? idToKey.get(s) : null;
+      return /^[a-zA-Z0-9_-]{1,64}$/.test(s) ? s : null;
+    };
+    for (const [k, v] of Object.entries((o && o.progress) || {})) {
+      const mk = mapKey(k);
+      if (mk && RESULTS.includes(v)) prog[mk] = v;
+    }
+    for (const f of (o && o.favorites) || []) {
+      const mk = mapKey(f);
+      if (mk) favs.push(mk);
+    }
+    return { progress: prog, favorites: favs };
+  }
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const counts = (r, f) => `${count(r, "result", "results")} and ${count(f, "favourite", "favourites")}`;
+  const progressData = () => ({ version: 2, progress, favorites: [...favorites].sort() });
+  function saveStatus(text, off = false) { const el = $("save-status"); el.textContent = text; el.className = "save-status" + (off ? " off" : ""); }
+  function saveProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+      localStorage.setItem(FAV_KEY, JSON.stringify([...favorites]));
+    } catch {}
+    if (!fileOK || !fileSynced) {
+      saveStatus("Server is off; progress is saved in this browser and will sync to trainer/progress.json when the server runs.", true);
+      return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(progressData()) })
+        .then((r) => r.json()).then((j) => {
+          if (j.ok) saveStatus(`Saved to trainer/progress.json at ${j.saved.slice(11)}: ${counts(Object.keys(progress).length, favorites.size)}.`);
+          else saveStatus("Could not save progress.json: " + j.error, true);
+        }).catch(() => saveStatus("Could not reach server; progress kept in browser.", true));
+    }, 300);
+  }
+  function syncFromFile() {
+    fetch("/api/progress", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (!j.ok) { saveStatus(j.error, true); return; }
+      const f = cleanProgress(j);
+      progress = { ...progress, ...f.progress };
+      for (const id of f.favorites) favorites.add(id);
+      fileSynced = true;
+      saveProgress();
+      render();
+    }).catch(() => {});
+  }
+  function toggleFavorite() {
+    const key = pKey(P());
+    if (favorites.has(key)) favorites.delete(key); else favorites.add(key);
+    saveProgress();
+    render();
+  }
+  function exportProgress() {
+    const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const name = `gomoku-trainer-progress-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+    const blob = new Blob([JSON.stringify({ ...progressData(), exported: d.toISOString() }, null, 1) + "\n"], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    msg(`Exported ${counts(Object.keys(progress).length, favorites.size)} to ${name}.`, "ok");
+  }
+  function importProgress(file) {
+    const rd = new FileReader();
+    rd.onload = () => {
+      let f;
+      try { f = cleanProgress(JSON.parse(rd.result)); } catch { msg("Not a valid progress file.", "err"); return; }
+      const n = Object.keys(f.progress).length;
+      if (!n && !f.favorites.length) { msg("That file has no results or favourites.", "err"); return; }
+      if (!confirm(`Import ${counts(n, f.favorites.length)} from ${file.name}?`)) return;
+      progress = { ...progress, ...f.progress };
+      for (const id of f.favorites) favorites.add(id);
+      saveProgress();
+      render();
+      msg(`Imported ${counts(n, f.favorites.length)}.`, "ok");
+    };
+    rd.readAsText(file);
+  }
+
+  function feedback(text, kind, sub) {
+    const box = $("fb-box");
+    const el = $("fb-msg");
+    el.textContent = text;
+    el.className = "fb-msg" + (kind ? " " + kind : "");
+    $("fb-sub").textContent = sub || "";
+    box.className = "fb-box" + (!text && !sub ? " empty" : (kind ? " " + kind : ""));
+  }
+
+  // ---------- playing ----------
+  function attackerTurn() { return state === "play" && cursor === line.length && line.length % 2 === 0; }
+
+  function gameOverAt(k) {
+    if (k === 0) return false;
+    const m = line[k - 1], b = buildBoard(k);
+    return winCells(b, m.x, m.y, b[m.y * N + m.x], P().rule).length > 0;
+  }
+  function canExploreMove() {
+    return state === "explore" && !thinking && !gameOverAt(cursor) && !(engineSide !== null && sideAt(cursor) === engineSide);
+  }
+
+  function treeNodeAt(k) {
+    if (k % 2 !== 0) return null;
+    let nd = P().tree;
+    for (let i = 0; i < k; i += 2) {
+      const a = cellName(line[i].x, line[i].y), e = nd && nd[a];
+      if (!e || !e.r || i + 1 >= k) return null;
+      if (cellName(line[i + 1].x, line[i + 1].y) !== e.r) return null;
+      nd = e.n;
+    }
+    return nd && Object.keys(nd).length ? nd : null;
+  }
+
+  function startExplore(why) {
+    clearTimers();
+    if (line.length && line[line.length - 1].kind === "wrong") { line.pop(); cursor = Math.min(cursor, line.length); }
+    if (why === "quit" && (state === "play" || miss)) setProgress("failed");
+    state = "explore"; hintCell = null; revealed = true; miss = null;
+    if (why === "quit") feedback("", "", "");
+    render();
+  }
+
+  function exploreMove(x, y) {
+    if (gameOverAt(cursor)) { msg("Five in a row was made here. Step back to try another line."); return; }
+    if (engineSide !== null && sideAt(cursor) === engineSide) { msg(`Rapfi plays ${nm(engineSide)} here. Press Rapfi move or set Rapfi plays to Off.`); return; }
+    const b = buildBoard(cursor);
+    const c = colorOfPly(pre.length + cursor) === BLACK ? BLACK : WHITE;
+    if (b[y * N + x] !== EMPTY) return;
+    if (!Rules.isLegal(b, N, x, y, c, P().rule)) { msg("Forbidden point for Black.", "err"); return; }
+    line = line.slice(0, cursor);
+    line.push({ x, y, kind: "exp" });
+    cursor = line.length;
+    const five = fiveInfo();
+    if (five) feedback(five.text, five.kind, five.sub);
+    render();
+    maybeEngineReply();
+  }
+
+  // ---------- Rapfi ----------
+  const other = (c) => (c === BLACK ? WHITE : BLACK);
+  const sideAt = (k) => (colorOfPly(pre.length + k) === BLACK ? BLACK : WHITE);
+  const movesUpTo = (k) => [...pre, ...line.slice(0, k)].map((m) => cellName(m.x, m.y)).join("");
+
+  function resetEngineState() {
+    thinkToken++; thinking = false;
+    miss = null; engineSide = null; revealed = false;
+  }
+
+  async function think(k) {
+    const tok = ++thinkToken;
+    thinking = true; render();
+    try {
+      let j;
+      if (engineMode === "wasm" && window.RapfiWasm) {
+        j = await window.RapfiWasm.think({
+          rule: P().rule,
+          moves: movesUpTo(k),
+          nodes: +$("in-engine-nodes").value || 0,
+          ms: 1500,
+        });
+      } else {
+        const r = await fetch(`/api/think?rule=${P().rule}&moves=${movesUpTo(k)}&nodes=${$("in-engine-nodes").value}`);
+        j = await r.json();
+      }
+      if (tok !== thinkToken) return null;
+      if (!j.ok) throw new Error(j.error || "no answer");
+      return j;
+    } catch (e) {
+      if (tok === thinkToken) msg("Rapfi did not answer: " + e.message, "err");
+      if (e instanceof TypeError) { engineOK = false; ping(); }
+      return null;
+    } finally {
+      if (tok === thinkToken) { thinking = false; render(); }
+    }
+  }
+
+  function evalWords(j, mover) {
+    const me = nm(mover), opp = nm(other(mover));
+    if (j.mate > 0) return zen() ? `${me} wins by force.` : `${me} wins in ${j.mate} (M${j.mate}).`;
+    if (j.mate < 0) {
+      const n = -j.mate - 1;
+      return zen() || n < 1 ? `${opp} wins by force.` : `${opp} wins in ${n} (M${n}).`;
+    }
+    const w = j.winrate == null ? null : Math.round(j.winrate * 100);
+    return w == null ? "No forced win found." : `No forced win found. Rapfi gives ${me} ${w}% and ${opp} ${100 - w}%.`;
+  }
+
+  async function engineMove() {
+    if (!engineOK || state !== "explore" || thinking || gameOverAt(cursor)) return null;
+    const k = cursor, mover = sideAt(k);
+    const j = await think(k);
+    if (!j || state !== "explore" || cursor !== k) return null;
+    const q = parseCell(j.move);
+    line = line.slice(0, k);
+    line.push({ x: q.x, y: q.y, kind: "eng" });
+    cursor = line.length;
+    j.mover = mover;
+    render();
+    return j;
+  }
+
+  function fiveInfo() {
+    if (!gameOverAt(cursor)) return null;
+    const w = sideAt(cursor - 1);
+    if (miss && w === attColor()) {
+      return { text: `${nm(w)} made five`, kind: "slow", sub: "Outside the forcing solution." };
+    }
+    return { text: `${nm(w)} made five`, kind: w === attColor() ? "good" : "bad", sub: "" };
+  }
+
+  async function maybeEngineReply() {
+    if (engineSide === null || sideAt(cursor) !== engineSide || gameOverAt(cursor)) return;
+    const j = await engineMove();
+    if (!j) return;
+    const five = fiveInfo();
+    feedback(five ? five.text : `Rapfi plays ${j.move}`, five ? five.kind : "",
+      five ? five.sub : evalWords(j, j.mover));
+  }
+
+  async function refute(x, y) {
+    const att = attColor(), def = other(att);
+    miss = { line: line.map((m) => ({ ...m })), node };
+    line.push({ x, y, kind: "miss" }); cursor = line.length;
+    state = "explore"; engineSide = def; $("sel-engine-side").value = def === BLACK ? "black" : "white";
+    feedback("Try again", "bad", "Checking defence…");
+    render();
+    const j = await engineMove();
+    if (!j) { feedback("Try again", "bad", ""); return; }
+    const A = nm(att), D = nm(def), p = P();
+    const played = miss.line.length + 1;
+    if (gameOverAt(cursor)) {
+      feedback("Try again", "bad", `${D} makes five.`);
+    } else if (j.mate > 0) {
+      feedback("Try again", "bad", `${D} now has a forced win.`);
+    } else if (j.mate < 0) {
+      const total = played + (-j.mate);
+      if (total > p.cap) {
+        feedback("Try again", "bad", "It is a win, but far longer.");
+      } else {
+        feedback("Try again", "bad", "Still wins, but not a VCF/VCT.");
+      }
+    } else {
+      feedback("Try again", "bad", `${A} no longer has a forced win.`);
+    }
+  }
+
+  // ---------- live analysis ----------
+  let anaOn = false, anaKey = null, anaId = 0, anaData = null, anaTimer = null, anaHover = null, anaStartTimer = null;
+  const anaAllowed = () => state === "explore" && engineOK && revealed;
+
+  function syncAnalysis() {
+    const key = anaAllowed() && anaOn && !gameOverAt(cursor) ? P().rule + ":" + movesUpTo(cursor) : null;
+    if (key === anaKey) return;
+    anaKey = key; anaData = null; anaHover = null;
+    clearTimeout(anaStartTimer);
+    if (!key) { stopAnalysis(); renderAnalysis(); return; }
+    anaStartTimer = setTimeout(() => startAnalysis(key), 150);
+    renderAnalysis();
+  }
+
+  async function startAnalysis(key) {
+    const [rule, moves] = key.split(":");
+    try {
+      let j;
+      if (engineMode === "wasm" && window.RapfiWasm) {
+        j = await window.RapfiWasm.analyse({
+          rule, moves,
+          nodes: +$("ana-nodes").value || 0,
+          lines: +$("ana-lines").value || 3,
+        });
+      } else {
+        const r = await fetch(`/api/analyse?rule=${rule}&moves=${moves}&nodes=${$("ana-nodes").value}&lines=${$("ana-lines").value}`);
+        j = await r.json();
+      }
+      if (!j.ok) throw new Error(j.error);
+      if (key !== anaKey) return;
+      anaId = j.id;
+      pollAnalysis(key);
+    } catch (e) {
+      if (key === anaKey) $("ana-status").textContent = "Rapfi did not answer: " + e.message;
+    }
+  }
+
+  async function pollAnalysis(key) {
+    clearTimeout(anaTimer);
+    if (key !== anaKey) return;
+    try {
+      const j = (engineMode === "wasm" && window.RapfiWasm)
+        ? await window.RapfiWasm.status(anaId)
+        : await (await fetch(`/api/status?id=${anaId}`)).json();
+      if (key !== anaKey) return;
+      if (j.ok) {
+        const prevTop = anaData && anaData.lines && anaData.lines[0] ? anaData.lines[0].move : null;
+        anaData = j;
+        renderAnalysis();
+        const nextTop = j.lines && j.lines[0] ? j.lines[0].move : null;
+        if (nextTop !== prevTop) drawOverlay();
+      }
+      if (j.ok && j.running) anaTimer = setTimeout(() => pollAnalysis(key), 250);
+    } catch (e) {
+      $("ana-status").textContent = "Rapfi did not answer: " + e.message;
+    }
+  }
+
+  function stopAnalysis() {
+    clearTimeout(anaTimer); clearTimeout(anaStartTimer);
+    if (engineMode === "wasm" && window.RapfiWasm) window.RapfiWasm.stop();
+    else fetch("/api/stop").catch(() => {});
+  }
+
+  function scoreText(l, mover) {
+    if (l.mate != null) {
+      const w = l.mate > 0 ? mover : other(mover);
+      const n = Math.abs(l.mate);
+      return { t: zen() ? `${nm(w)} wins` : `${nm(w)} M${n}`, cls: w === attColor() ? "win" : "loss" };
+    }
+    const pct = l.winrate == null ? null : Math.round(l.winrate * 100);
+    return { t: pct == null ? l.eval : `${nm(mover)} ${pct}%`, cls: "" };
+  }
+
+  function renderAnalysis() {
+    const pane = $("ana-pane");
+    pane.hidden = !anaAllowed();
+    $("btn-ana").textContent = anaOn ? "Stop" : "Start";
+    $("btn-ana").classList.toggle("active", anaOn);
+    if (pane.hidden) return;
+    const tb = $("ana-table"), st = $("ana-status");
+    if (!anaOn) { tb.innerHTML = ""; st.textContent = "Press Start to analyse the board position with Rapfi."; return; }
+    if (gameOverAt(cursor)) { tb.innerHTML = ""; st.textContent = "Five in a row reached."; return; }
+    if (!anaData || !anaData.lines.length) { tb.innerHTML = ""; st.textContent = "Rapfi is thinking..."; return; }
+    const mover = sideAt(cursor);
+    const hovered = tb.querySelector("tr:hover");
+    const keepHover = hovered ? +hovered.dataset.i : -1;
+    tb.innerHTML = anaData.lines.map((l, i) => {
+      const sc = scoreText(l, mover);
+      return `<tr data-i="${i}"><td class="pv-mv">${i + 1}. ${l.move}</td><td class="pv-ev ${sc.cls}">${sc.t}</td><td class="pv-ln">${l.pv.join(" ")}</td></tr>`;
+    }).join("");
+    tb.querySelectorAll("tr").forEach((tr) => {
+      const l = anaData.lines[+tr.dataset.i];
+      tr.addEventListener("mouseenter", () => { anaHover = l.pv; drawOverlay(); });
+      tr.addEventListener("mouseleave", () => { anaHover = null; drawOverlay(); });
+      tr.addEventListener("click", () => { anaHover = null; const q = parseCell(l.move); exploreMove(q.x, q.y); });
+      if (+tr.dataset.i === keepHover) anaHover = l.pv;
+    });
+    const top = anaData.lines[0];
+    const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n));
+    const lim = +$("ana-nodes").value;
+    st.innerHTML = `<span><b>${anaData.running ? "Searching" : "Done"}</b></span>`
+      + `<span>Depth <b>${top.depth}</b></span>`
+      + `<span>Nodes <b>${fmt(top.nodes)}</b>${lim ? ` / ${fmt(lim)}` : ""}</span>`
+      + `<span>Time <b>${(top.time_ms / 1000).toFixed(1)}s</b></span>`
+      + `<span>Speed <b>${fmt(top.nps)}/s</b></span>`;
+  }
+
+  function userMove(x, y) {
+    if (thinking) return;
+    if (state === "explore") return exploreMove(x, y);
+    if (!attackerTurn()) {
+      if (state === "play" && cursor < line.length) { cursor = line.length; render(); }
+      return;
+    }
+    const b = buildBoard(line.length);
+    const p = P(), c = attColor();
+    if (b[y * N + x] !== EMPTY) return;
+    if (!Rules.isLegal(b, N, x, y, c, p.rule)) {
+      msg("Forbidden point for Black.", "err");
+      return;
+    }
+    const name = cellName(x, y);
+    const entry = node[name];
+    hintCell = null;
+    if (!entry) {
+      mistakes++;
+      if (engineOK) { refute(x, y); return; }
+      line.push({ x, y, kind: "wrong" }); cursor = line.length;
+      feedback("Try again", "bad", "");
+      render();
+      state = "wait";
+      later(() => { line.pop(); cursor = line.length; state = "play"; render(); }, 900);
+      return;
+    }
+    const best = fastest(node);
+    line.push({ x, y, kind: "att" }); cursor = line.length;
+    if (entry.m === 1) {
+      state = "solved";
+      setProgress(mistakes || usedHint ? "retried" : "solved");
+      const total = line.filter((m) => m.kind !== "wrong").length;
+      feedback(
+        mistakes || usedHint ? "Solved" : "Success!",
+        "good",
+        zen() ? "" : total === p.M ? `Fastest win (M${p.M}).` : `M${total} (fastest M${p.M}).`
+      );
+      startExplore("solved");
+      if ($("chk-auto-next").checked) later(() => nextPuzzle(1), 900);
+      return;
+    }
+    if (entry.m > best.m) {
+      feedback("Winning move, but slower", "slow", "");
+    } else {
+      feedback("Best move", "good", "Keep going…");
+    }
+    state = "wait";
+    render();
+    later(() => {
+      const r = parseCell(entry.r);
+      line.push({ x: r.x, y: r.y, kind: "def" }); cursor = line.length;
+      node = entry.n || {};
+      state = "play";
+      render();
+    }, +$("in-delay").value);
+  }
+
+  function showSolution() {
+    if (state === "solved" || state === "shown" || state === "explore") return;
+    clearTimers();
+    if (line.length % 2 === 1 && line[line.length - 1].kind === "wrong") line.pop();
+    state = "shown"; hintCell = null; cursor = line.length;
+    setProgress("failed");
+    feedback("Solution", "", "");
+    const step = () => {
+      const f = fastest(node);
+      if (!f) { render(); return; }
+      const a = parseCell(f.mv), e = node[f.mv];
+      line.push({ x: a.x, y: a.y, kind: "att" }); cursor = line.length; render();
+      if (e.m === 1 || !e.r) {
+        feedback("Solution complete", "", zen() ? "" : `M${P().M}`);
+        startExplore("shown");
+        return;
+      }
+      later(() => {
+        const r = parseCell(e.r);
+        line.push({ x: r.x, y: r.y, kind: "def" }); cursor = line.length;
+        node = e.n || {}; render();
+        later(step, 650);
+      }, 650);
+    };
+    later(step, 250);
+    render();
+  }
+
+  // ---------- board rendering: 3 layers (static grid, pieces, overlay) + cached hover ----------
+  const SPAN = STEP * (N - 1);
+  const SVG_W = PAD_L + SPAN + PAD_R;
+  const SVG_H = PAD_T + SPAN + PAD_B;
+  const sxy = (x, y) => ({ X: PAD_L + x * STEP, Y: PAD_T + (N - 1 - y) * STEP });
+  let curBoard = new Int8Array(N * N);
+  let svgReady = false;
+
+  function ensureSvgShell() {
+    if (svgReady) return;
+    svgReady = true;
+    svg.setAttribute("viewBox", `0 0 ${SVG_W} ${SVG_H}`);
+    svg.innerHTML = `<defs>
+      <clipPath id="wood-clip"><rect x="${PAD_L - WOOD}" y="${PAD_T - WOOD}" width="${SPAN + 2 * WOOD}" height="${SPAN + 2 * WOOD}" rx="5"/></clipPath>
+      <radialGradient id="win-aura" cx="50%" cy="50%" r="50%">
+        <stop offset="55%" stop-color="${GLOW}" stop-opacity="0.88"/>
+        <stop offset="80%" stop-color="${GLOW}" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="${GLOW}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="st-shadow" cx="50%" cy="50%" r="50%">
+        <stop offset="68%" stop-color="#000" stop-opacity="0.34"/>
+        <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="st-slate-b" cx="35%" cy="30%" r="68%">
+        <stop offset="0%" stop-color="#4e5058"/>
+        <stop offset="38%" stop-color="#1f2024"/>
+        <stop offset="100%" stop-color="#09090b"/>
+      </radialGradient>
+      <radialGradient id="st-slate-w" cx="35%" cy="28%" r="72%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="58%" stop-color="#f3f0e8"/>
+        <stop offset="100%" stop-color="#cfc9bc"/>
+      </radialGradient>
+      <radialGradient id="st-gloss-b" cx="32%" cy="26%" r="68%">
+        <stop offset="0%" stop-color="#8b909e"/>
+        <stop offset="18%" stop-color="#454854"/>
+        <stop offset="52%" stop-color="#1b1c22"/>
+        <stop offset="100%" stop-color="#08080a"/>
+      </radialGradient>
+      <radialGradient id="st-gloss-w" cx="32%" cy="26%" r="72%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="52%" stop-color="#f4f5f7"/>
+        <stop offset="84%" stop-color="#dcdde2"/>
+        <stop offset="100%" stop-color="#c2c4cc"/>
+      </radialGradient>
+      <radialGradient id="st-matte-b" cx="36%" cy="32%" r="70%">
+        <stop offset="0%" stop-color="#3c3c40"/>
+        <stop offset="55%" stop-color="#202022"/>
+        <stop offset="100%" stop-color="#121214"/>
+      </radialGradient>
+      <radialGradient id="st-matte-w" cx="36%" cy="32%" r="72%">
+        <stop offset="0%" stop-color="#faf9f5"/>
+        <stop offset="62%" stop-color="#e8e5dd"/>
+        <stop offset="100%" stop-color="#cbc6bc"/>
+      </radialGradient>
+      <pattern id="st-shell-grain" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+        <path d="M0 3 Q6 1.5 12 3 M0 9 Q6 7.5 12 9" fill="none" stroke="#b9b2a4" stroke-width="0.7" stroke-opacity="0.32"/>
+      </pattern>
+    </defs>
+    <g id="layer-static"></g>
+    <g id="layer-pieces"></g>
+    <g id="layer-overlay" pointer-events="none"></g>`;
+  }
+
+  function drawStatic() {
+    ensureSvgShell();
+    const p = [];
+    p.push(`<rect x="${PAD_L - WOOD}" y="${PAD_T - WOOD}" width="${SPAN + 2 * WOOD}" height="${SPAN + 2 * WOOD}" rx="5" fill="${boardBg}"/>`);
+    for (let j = 0; j < N; j++) {
+      const y = PAD_T + j * STEP, edge = j === 0 || j === N - 1;
+      p.push(`<line x1="${PAD_L}" y1="${y}" x2="${PAD_L + SPAN}" y2="${y}" stroke="${boardLine}" stroke-width="${edge ? 3.4 : 1.35}" stroke-linecap="square"/>`);
+      const x = PAD_L + j * STEP;
+      p.push(`<line x1="${x}" y1="${PAD_T}" x2="${x}" y2="${PAD_T + SPAN}" stroke="${boardLine}" stroke-width="${edge ? 3.4 : 1.35}" stroke-linecap="square"/>`);
+    }
+    for (const [x, y] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) {
+      const { X, Y } = sxy(x, y);
+      p.push(`<circle cx="${X}" cy="${Y}" r="4.5" fill="${boardLine}"/>`);
+    }
+    if ($("chk-coords").checked) {
+      for (let i = 0; i < N; i++) {
+        p.push(`<text x="${PAD_L + i * STEP}" y="${SVG_H - 10}" text-anchor="middle" font-size="16" font-weight="600" fill="currentColor">${colName(i).toUpperCase()}</text>`);
+        const Y = PAD_T + (N - 1 - i) * STEP + 6;
+        p.push(`<text x="15" y="${Y}" text-anchor="middle" font-size="16" font-weight="600" fill="currentColor">${i + 1}</text>`);
+      }
+    }
+    $("layer-static").innerHTML = p.join("");
+  }
+
+  function drawPieces() {
+    ensureSvgShell();
+    const b = buildBoard(cursor);
+    curBoard = b;
+    const showNum = $("chk-numbers").checked;
+    const p = [];
+
+    // Winning line (red glow)
+    let win = [];
+    if (cursor > 0) {
+      const m = line[cursor - 1];
+      win = winCells(b, m.x, m.y, b[m.y * N + m.x], P().rule);
+    }
+    const winSet = new Set(win.map(([x, y]) => y * N + x));
+    if (winSet.size) {
+      const a = [];
+      for (const v of winSet) { const { X, Y } = sxy(v % N, (v / N) | 0); a.push(`<circle cx="${X}" cy="${Y}" r="38" fill="url(#win-aura)"/>`); }
+      p.push(`<g clip-path="url(#wood-clip)">${a.join("")}</g>`);
+    }
+
+    // Forbidden points for Black in renju
+    const toMove = colorOfPly(pre.length + cursor);
+    if (P().rule === "renju" && toMove === BLACK && $("chk-forbid").checked && !winSet.size) {
+      for (const v of Rules.forbiddenPoints(b, N)) {
+        const { X, Y } = sxy(v % N, (v / N) | 0);
+        p.push(`<g stroke="#c81e1e" stroke-width="3.2" stroke-linecap="round"><line x1="${X - 8}" y1="${Y - 8}" x2="${X + 8}" y2="${Y + 8}"/><line x1="${X - 8}" y1="${Y + 8}" x2="${X + 8}" y2="${Y - 8}"/></g>`);
+      }
+    }
+
+    // Stones
+    const stStyle = getStoneStyle();
+    const num = new Int32Array(N * N);
+    for (let i = 0; i < cursor; i++) num[line[i].y * N + line[i].x] = i + 1;
+    const lastV = cursor > 0 ? line[cursor - 1].y * N + line[cursor - 1].x
+      : (pre.length ? pre[pre.length - 1].y * N + pre[pre.length - 1].x : -1);
+    const wrongV = cursor > 0 && line[cursor - 1].kind === "wrong" ? lastV : -1;
+    const missV = new Set(line.slice(0, cursor).filter((m) => m.kind === "miss").map((m) => m.y * N + m.x));
+    for (let v = 0; v < N * N; v++) {
+      const c = b[v];
+      if (c === EMPTY) continue;
+      const { X, Y } = sxy(v % N, (v / N) | 0);
+      const isWin = winSet.has(v);
+      const dim = winSet.size && !isWin ? ` opacity="0.72"` : "";
+      const fill = c === BLACK ? stStyle.bFill : stStyle.wFill;
+      const stroke = isWin ? "#ef4444" : (c === BLACK ? stStyle.bStroke : stStyle.wStroke);
+      const sw = isWin ? 2.8 : stStyle.sw;
+      p.push(`<g${dim}>`);
+      if (stStyle.shadow) p.push(`<circle cx="${X + 2.6}" cy="${Y + 3.2}" r="${R + 1.5}" fill="url(#st-shadow)"/>`);
+      p.push(`<circle cx="${X}" cy="${Y}" r="${R}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`);
+      if (stStyle.shell && c === WHITE) {
+        p.push(`<circle cx="${X}" cy="${Y}" r="${R - 0.8}" fill="url(#st-shell-grain)"/>`);
+      }
+      if (stStyle.gloss) {
+        p.push(`<ellipse cx="${X - 7.5}" cy="${Y - 8.5}" rx="6.5" ry="3.8" transform="rotate(-32 ${X - 7.5} ${Y - 8.5})" fill="#fff" fill-opacity="${c === BLACK ? 0.22 : 0.65}"/>`);
+      }
+      if (v === wrongV || missV.has(v)) {
+        p.push(`<circle cx="${X}" cy="${Y}" r="${R + 3}" fill="none" stroke="#dc2626" stroke-width="4"/>`);
+      }
+      if (showNum && num[v] > 0) {
+        const col = v === lastV ? "#ef4444" : (c === BLACK ? "#ffffff" : "#111111");
+        p.push(`<text x="${X}" y="${Y}" dy="0.35em" text-anchor="middle" font-size="18" font-weight="700" fill="${col}">${num[v]}</text>`);
+      } else if (v === lastV) {
+        p.push(`<circle cx="${X}" cy="${Y}" r="5" fill="#ef4444"/>`);
+      }
+      p.push(`</g>`);
+    }
+
+    // Explore winning-move markers
+    if (state === "explore" && revealed && $("chk-marks").checked && !winSet.size) {
+      const nd = treeNodeAt(cursor);
+      if (nd) {
+        const best = Math.min(...Object.values(nd).map((e) => e.m));
+        for (const [mv, e] of Object.entries(nd)) {
+          const q = parseCell(mv);
+          if (b[q.y * N + q.x] !== EMPTY) continue;
+          const { X, Y } = sxy(q.x, q.y);
+          const col = e.m === best ? "#16a34a" : "#65a30d";
+          p.push(`<circle cx="${X}" cy="${Y}" r="15" fill="${col}" fill-opacity="${e.m === best ? 0.9 : 0.55}"/>`);
+          if (!zen()) p.push(`<text x="${X}" y="${Y}" dy="0.35em" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">${e.m}</text>`);
+        }
+      }
+    }
+    $("layer-pieces").innerHTML = p.join("");
+  }
+
+  function drawOverlay() {
+    ensureSvgShell();
+    const p = [];
+    // Rapfi analysis overlay
+    if (anaOn && anaData && anaData.lines.length && anaKey === P().rule + ":" + movesUpTo(cursor)) {
+      if (anaHover) {
+        let c = sideAt(cursor);
+        anaHover.forEach((mv, i) => {
+          const q = parseCell(mv);
+          if (curBoard[q.y * N + q.x] !== EMPTY) return;
+          const { X, Y } = sxy(q.x, q.y);
+          p.push(`<circle cx="${X}" cy="${Y}" r="${R}" fill="${c === BLACK ? "#111" : "#fff"}" fill-opacity="0.55" stroke="#111" stroke-opacity="0.5" stroke-width="1.5"/>`);
+          p.push(`<text x="${X}" y="${Y}" dy="0.35em" text-anchor="middle" font-size="17" font-weight="700" fill="${c === BLACK ? "#fff" : "#111"}">${i + 1}</text>`);
+          c = other(c);
+        });
+      } else {
+        const q = parseCell(anaData.lines[0].move);
+        const { X, Y } = sxy(q.x, q.y);
+        p.push(`<circle cx="${X}" cy="${Y}" r="${R}" fill="none" stroke="#3692e7" stroke-width="4.5"/>`);
+      }
+    }
+    // Hint ring
+    if (hintCell && attackerTurn()) {
+      const { X, Y } = sxy(hintCell.x, hintCell.y);
+      p.push(`<circle cx="${X}" cy="${Y}" r="${R}" fill="none" stroke="#629924" stroke-width="4.5"/>`);
+    }
+    $("layer-overlay").innerHTML = p.join("");
+  }
+
+  let svgRect = null, wrapRect = null, lastHoverColor = null, lastHoverDiam = 0;
+  function refreshRects() {
+    svgRect = svg.getBoundingClientRect();
+    wrapRect = $("board-wrap").getBoundingClientRect();
+  }
+  window.addEventListener("resize", () => { svgRect = null; wrapRect = null; });
+  window.addEventListener("scroll", () => { svgRect = null; wrapRect = null; }, { passive: true });
+
+  function updateHover() {
+    const el = $("hover-stone");
+    if (!el) return;
+    if (!hover || !$("chk-hover").checked || !(attackerTurn() || canExploreMove()) || curBoard[hover.y * N + hover.x] !== EMPTY) {
+      el.style.opacity = "0";
+      return;
+    }
+    if (!svgRect || !wrapRect) refreshRects();
+    const scale = svgRect.width / SVG_W;
+    const diam = 2 * R * scale;
+    if (Math.abs(diam - lastHoverDiam) > 0.25) {
+      lastHoverDiam = diam;
+      el.style.width = `${diam}px`;
+      el.style.height = `${diam}px`;
+    }
+    const hc = state === "explore" ? colorOfPly(pre.length + cursor) : attColor();
+    if (hc !== lastHoverColor) {
+      lastHoverColor = hc;
+      el.style.background = hc === BLACK ? "rgba(17, 17, 17, 0.42)" : "rgba(255, 255, 255, 0.58)";
+    }
+    const px = (svgRect.left - wrapRect.left) + (PAD_L + hover.x * STEP) * scale - diam * 0.5;
+    const py = (svgRect.top - wrapRect.top) + (PAD_T + (N - 1 - hover.y) * STEP) * scale - diam * 0.5;
+    el.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+    el.style.opacity = "1";
+  }
+
+  function drawBoard() {
+    drawPieces();
+    drawOverlay();
+    updateHover();
+  }
+
+  function render() {
+    drawBoard();
+
+    const p = P(), c = attColor();
+    $("top-rule-name").textContent = ruleShort(p.rule);
+    $("top-eng-dot").classList.toggle("on", engineOK);
+    $("top-eng-label").textContent = engineOK
+      ? (engineMode === "wasm" ? "Rapfi WASM" : "Rapfi ready")
+      : engineStatusText;
+
+    // Left rail puzzle metadata (structured, no middle dots, no "New" badge)
+    $("meta-id").textContent = `#${p.id}`;
+    const fav = favorites.has(pKey(p));
+    $("btn-fav").textContent = fav ? "★" : "☆";
+    $("btn-fav").classList.toggle("on", fav);
+
+    const g = /^([sr])(\d+)p(\d+)$/.exec(p.src || "");
+    $("meta-source").textContent = g ? `Self-play game ${g[2]}, move ${g[3]}` : "";
+    $("meta-rule").textContent = ruleName(p.rule);
+
+    const lvlHtml = p.level ? `<span class="badge l-${p.level.replace(" ", "-")}">${p.level}</span>` : "";
+    $("meta-type").innerHTML = `<span class="badge kind">${p.kind}</span>${lvlHtml}`;
+
+    // Length is hidden while solving (no spoilers); shown once revealed unless zen mode is on
+    const showLen = revealed && !zen();
+    $("meta-len-k").hidden = !showLen;
+    $("meta-len").hidden = !showLen;
+    $("meta-len").textContent = `M${p.M}`;
+
+    const st = progress[pKey(p)];
+    const stTxt = { solved: "Solved", retried: "Solved with help", failed: "Not solved" }[st];
+    $("meta-res-k").hidden = !st;
+    $("meta-res").hidden = !st;
+    $("meta-res").innerHTML = st ? `<span class="badge s-${st}">${stTxt}</span>` : "";
+
+    // Right rail "Your turn" prompt (show puzzle type, never spoil length)
+    $("turn-stone").className = `turn-stone ${c === BLACK ? "black" : "white"}`;
+    $("verdict-main").textContent = state === "explore" ? "Explore" : "Your turn";
+    $("verdict-sub").textContent = state === "explore"
+      ? `${nm(sideAt(cursor))} to move`
+      : `Find the ${p.kind} for ${nm(c).toLowerCase()}.`;
+
+    const done = state === "solved" || state === "shown" || state === "explore";
+    const ex = state === "explore";
+    $("solve-links").hidden = ex;
+    $("btn-hint").disabled = done;
+    $("btn-solution").disabled = done;
+    $("btn-explore").hidden = ex || state === "solved" || state === "shown";
+
+    const showRetry = ex || line.length > 0;
+    $("explore-controls").hidden = !(ex || showRetry);
+    $("btn-takeback").hidden = !(ex && miss);
+    $("btn-retry").hidden = !showRetry;
+    $("eng-off").hidden = !(ex && !engineOK);
+    $("eng-side-wrap").hidden = !(ex && engineOK);
+    $("btn-engine").hidden = !(ex && engineOK);
+    $("btn-engine").disabled = thinking || gameOverAt(cursor);
+    $("btn-engine").textContent = thinking ? "Rapfi is thinking..." : "Rapfi move";
+
+    $("btn-first").disabled = cursor === 0;
+    $("btn-prev").disabled = cursor === 0;
+    $("btn-next").disabled = cursor >= line.length;
+    $("btn-last").disabled = cursor >= line.length;
+
+    renderMoves();
+    renderList();
+    syncAnalysis();
+    renderAnalysis();
+  }
+
+  const zen = () => $("chk-zen").checked;
+
+  function renderMoves() {
+    const pane = $("tree-pane");
+    const parts = [`<span class="move-chip root ${cursor === 0 ? "current" : ""}" data-c="0">start</span>`];
+    line.forEach((m, i) => {
+      const cls = (i + 1 === cursor) ? "current" : (i + 1 > cursor ? "future" : "");
+      const style = m.kind === "wrong" ? ` style="text-decoration:line-through;color:var(--err-bright)"`
+        : m.kind === "miss" ? ` style="color:var(--err-bright);font-weight:700"`
+        : m.kind === "exp" || m.kind === "eng" ? ` style="font-style:italic"` : "";
+      parts.push(`<span class="ply-num">${i + 1}.</span><span class="move-chip ${cls}"${style} data-c="${i + 1}">${cellName(m.x, m.y)}</span>`);
+    });
+    pane.innerHTML = `<div class="notation-wrap">${parts.join("")}</div>`;
+  }
+  $("tree-pane").addEventListener("click", (e) => {
+    const el = e.target.closest(".move-chip");
+    if (el) { cursor = +el.dataset.c; render(); }
+  });
+
+  function filtered() {
+    const fr = $("f-rule").value, fs = $("f-side").value, fk = $("f-kind").value, fl = $("f-level").value, ff = $("f-fav").value;
+    const lo = +$("f-min").value, hi = +$("f-max").value;
+    return PZ.map((p, i) => ({ p, i })).filter(({ p }) =>
+      (fr === "all" || p.rule === fr) && (fs === "all" || p.side === fs) && (fk === "all" || p.kind === fk)
+      && (fl === "all" || p.level === fl) && (ff === "all" || favorites.has(pKey(p))) && p.M >= lo && p.M <= hi);
+  }
+
+  function renderList() {
+    const list = filtered();
+    const solvedCnt = list.filter(({ p }) => progress[pKey(p)] === "solved" || progress[pKey(p)] === "retried").length;
+    $("filter-summary").textContent = `${list.length} matching puzzles (${solvedCnt} solved). Click to browse or filter.`;
+    if (activePanel !== "puzzles") return;
+    const el = $("plist");
+    el.innerHTML = list.length ? list.map(({ p, i }) =>
+      `<button class="pchip ${progress[pKey(p)] || ""} ${i === pIdx ? "current" : ""}" data-i="${i}" title="${ruleName(p.rule)}, ${p.side} to play${p.level ? ", " + p.level : ""}${zen() ? "" : ", " + p.kind + ", M" + p.M}">${p.id}${zen() ? "" : `<span style="font-weight:500;opacity:.72;margin-left:4px">M${p.M}</span>`}${favorites.has(pKey(p)) ? `<span class="fav-mark">★</span>` : ""}</button>`).join("")
+      : `<span class="hint">${$("f-fav").value === "fav" && !favorites.size ? "No favourites yet. Press ☆ or F to add one." : "No puzzle matches these filters."}</span>`;
+  }
+  $("plist").addEventListener("click", (e) => {
+    const b = e.target.closest(".pchip");
+    if (b) { loadPuzzle(+b.dataset.i); closeDrawer(); }
+  });
+
+  function nextPuzzle(dir = 1) {
+    const list = filtered().map((o) => o.i);
+    if (!list.length) return;
+    const pos = list.indexOf(pIdx);
+    if (dir > 0) {
+      for (let k = 1; k <= list.length; k++) {
+        const j = list[(pos + k + list.length) % list.length];
+        if (!progress[pKey(PZ[j])]) return loadPuzzle(j);
+      }
+    }
+    loadPuzzle(list[(pos + dir + list.length) % list.length]);
+  }
+
+  function randomPuzzle() {
+    const list = filtered().map((o) => o.i).filter((i) => i !== pIdx);
+    if (!list.length) return;
+    const fresh = list.filter((i) => !progress[pKey(PZ[i])]);
+    const pool = fresh.length ? fresh : list;
+    loadPuzzle(pool[Math.floor(Math.random() * pool.length)]);
+  }
+
+  let msgTimer = null;
+  function msg(text, kind = "") {
+    const el = $("status-msg");
+    el.textContent = text;
+    el.className = "toast-msg" + (kind ? " " + kind : "");
+    clearTimeout(msgTimer);
+    if (text) msgTimer = setTimeout(() => { el.textContent = ""; el.className = "toast-msg"; }, 3500);
+  }
+
+  // ---------- board pointer events (Voronoi square snapping + GPU HTML overlay, instant) ----------
+  function cellFromEvent(e) {
+    if (!svgRect) refreshRects();
+    if (!svgRect.width || !svgRect.height) return null;
+    const qx = (e.clientX - svgRect.left) * (SVG_W / svgRect.width);
+    const qy = (e.clientY - svgRect.top) * (SVG_H / svgRect.height);
+    const fx = (qx - PAD_L) / STEP, fy = (qy - PAD_T) / STEP;
+    if (fx < -0.5 || fx >= N - 0.5 || fy < -0.5 || fy >= N - 0.5) return null;
+    const x = Math.round(fx), sy = Math.round(fy);
+    const y = N - 1 - sy;
+    return x >= 0 && y >= 0 && x < N && y < N ? { x, y } : null;
+  }
+  svg.addEventListener("pointerenter", refreshRects);
+  svg.addEventListener("click", (e) => { refreshRects(); const c = cellFromEvent(e); if (c) userMove(c.x, c.y); });
+  svg.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    const c = cellFromEvent(e);
+    if ((c === null) !== (hover === null) || (c && hover && (c.x !== hover.x || c.y !== hover.y))) {
+      hover = c;
+      updateHover();
+    }
+  });
+  svg.addEventListener("pointerleave", () => { if (hover) { hover = null; updateHover(); } });
+
+  // ---------- board color & stone style pickers ----------
+  function setBoardColor(bg, lineCol) {
+    boardBg = bg;
+    boardLine = lineCol || "#1c140d";
+    $("in-board-color").value = bg;
+    document.querySelectorAll("#board-palettes .swatch-btn").forEach((b) => b.classList.toggle("active", b.dataset.bg.toLowerCase() === bg.toLowerCase()));
+    drawStatic();
+  }
+  const palWrap = $("board-palettes");
+  BOARD_PALETTES.forEach((pal) => {
+    const btn = document.createElement("button");
+    btn.className = "swatch-btn";
+    btn.dataset.bg = pal.bg;
+    btn.innerHTML = `<span class="swatch-chip" style="background:${pal.bg}"></span>${pal.name}`;
+    btn.onclick = () => { setBoardColor(pal.bg, pal.line); saveSettings(); };
+    palWrap.appendChild(btn);
+  });
+  $("in-board-color").addEventListener("input", (e) => { setBoardColor(e.target.value, "#1c140d"); saveSettings(); });
+
+  function setStoneStyle(id) {
+    stoneStyleId = STONE_STYLES.some((s) => s.id === id) ? id : STONE_STYLES[0].id;
+    document.querySelectorAll("#stone-styles .swatch-btn").forEach((b) => b.classList.toggle("active", b.dataset.style === stoneStyleId));
+    drawPieces();
+  }
+  const stWrap = $("stone-styles");
+  const PREVIEW_BG = {
+    slate:    ["radial-gradient(circle at 35% 30%, #4e5058, #1f2024 45%, #09090b)", "radial-gradient(circle at 35% 28%, #fff, #f3f0e8 60%, #cfc9bc)"],
+    glossy:   ["radial-gradient(circle at 32% 26%, #8b909e, #24262e 45%, #08080a)", "radial-gradient(circle at 32% 26%, #fff, #f4f5f7 55%, #c2c4cc)"],
+    matte:    ["radial-gradient(circle at 36% 32%, #3c3c40, #202022 55%, #121214)", "radial-gradient(circle at 36% 32%, #faf9f5, #e8e5dd 62%, #cbc6bc)"],
+    flat:     ["#141414", "#ffffff"],
+    contrast: ["#050505", "#ffffff"],
+  };
+  STONE_STYLES.forEach((st) => {
+    const btn = document.createElement("button");
+    btn.className = "swatch-btn";
+    btn.dataset.style = st.id;
+    const [bBg, wBg] = PREVIEW_BG[st.id];
+    btn.innerHTML = `<span style="display:inline-flex;gap:3px;align-items:center"><span style="width:14px;height:14px;border-radius:50%;background:${bBg};border:1px solid #000"></span><span style="width:14px;height:14px;border-radius:50%;background:${wBg};border:1px solid #777"></span></span>${st.name}`;
+    btn.onclick = () => { setStoneStyle(st.id); saveSettings(); };
+    stWrap.appendChild(btn);
+  });
+
+  // ---------- controls ----------
+  $("btn-first").onclick = () => { cursor = 0; render(); };
+  $("btn-prev").onclick = () => { cursor = Math.max(0, cursor - 1); render(); };
+  $("btn-next").onclick = () => { cursor = Math.min(line.length, cursor + 1); render(); };
+  $("btn-last").onclick = () => { cursor = line.length; render(); };
+  $("btn-next-puzzle").onclick = () => nextPuzzle(1);
+  $("btn-random-puzzle").onclick = randomPuzzle;
+  $("btn-prev-puzzle").onclick = () => nextPuzzle(-1);
+  $("btn-fav").onclick = toggleFavorite;
+  $("btn-retry").onclick = () => {
+    clearTimers();
+    line = []; node = P().tree; cursor = 0; hintCell = null;
+    state = "play";
+    resetEngineState();
+    feedback("", "", "");
+    render();
+  };
+  $("btn-hint").onclick = () => {
+    if (!attackerTurn()) return;
+    const f = fastest(node);
+    if (!f) return;
+    usedHint = true;
+    hintCell = parseCell(f.mv);
+    feedback("", "", "");
+    render();
+  };
+  $("btn-solution").onclick = showSolution;
+  $("btn-explore").onclick = () => { if (state === "play") startExplore("quit"); };
+  $("btn-takeback").onclick = () => {
+    if (!miss) return;
+    thinkToken++; thinking = false;
+    line = miss.line; node = miss.node; cursor = line.length;
+    miss = null; engineSide = null; state = "play";
+    feedback("", "", "");
+    render();
+  };
+  $("sel-engine-side").onchange = () => {
+    const v = $("sel-engine-side").value;
+    engineSide = v === "black" ? BLACK : v === "white" ? WHITE : null;
+    render();
+    maybeEngineReply();
+  };
+  $("btn-engine").onclick = async () => {
+    const j = await engineMove();
+    if (!j) return;
+    const five = fiveInfo();
+    feedback(`Rapfi plays ${j.move}.` + (five ? " " + five.text : ""), five ? five.kind : "", five ? five.sub : evalWords(j, j.mover));
+    maybeEngineReply();
+  };
+  $("btn-ana").onclick = () => { anaOn = !anaOn; anaKey = null; syncAnalysis(); render(); };
+  $("btn-reset-progress").onclick = () => {
+    if (!confirm("Forget which puzzles you have solved? Favourites are kept.")) return;
+    progress = {};
+    saveProgress();
+    render();
+  };
+  $("btn-export-progress").onclick = exportProgress;
+  $("btn-import-progress").onclick = () => $("in-import-progress").click();
+  $("in-import-progress").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) importProgress(f); e.target.value = ""; });
+
+  // ---------- slide-over drawer ----------
+  const PANELS = ["puzzles", "settings", "help"];
+  const PANEL_TITLES = { puzzles: "Puzzles & Filters", settings: "Settings", help: "How It Works" };
+  let activePanel = null;
+  function closeDrawer() {
+    activePanel = null;
+    $("modal-backdrop").hidden = true;
+    for (const p of PANELS) {
+      $("panel-" + p).hidden = true;
+      $("tab-" + p).classList.remove("active");
+    }
+  }
+  function openPanel(name) {
+    if (activePanel === name) { closeDrawer(); return; }
+    activePanel = name;
+    $("modal-backdrop").hidden = false;
+    $("drawer-title").textContent = PANEL_TITLES[name];
+    for (const p of PANELS) {
+      $("panel-" + p).hidden = p !== name;
+      $("tab-" + p).classList.toggle("active", p === name);
+    }
+    if (name === "puzzles") renderList();
+  }
+  PANELS.forEach((p) => { $("tab-" + p).onclick = () => openPanel(p); });
+  $("btn-open-puzzles").onclick = () => openPanel("puzzles");
+  $("btn-close-drawer").onclick = closeDrawer;
+  $("modal-backdrop").addEventListener("click", (e) => { if (e.target === $("modal-backdrop")) closeDrawer(); });
+
+  // ---------- keyboard shortcuts ----------
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && activePanel) { closeDrawer(); return; }
+    const t = e.target.tagName;
+    if (t === "INPUT" || t === "SELECT" || t === "TEXTAREA") return;
+    if (e.key === "ArrowLeft") $("btn-prev").click();
+    else if (e.key === "ArrowRight") $("btn-next").click();
+    else if (e.key === "Home") $("btn-first").click();
+    else if (e.key === "End") $("btn-last").click();
+    else if (e.key === "n" || e.key === "N") nextPuzzle(1);
+    else if (e.key === "x" || e.key === "X") randomPuzzle();
+    else if (e.key === "f" || e.key === "F") toggleFavorite();
+    else if (e.key === "r" || e.key === "R") $("btn-retry").click();
+    else if (e.key === "h" || e.key === "H") $("btn-hint").click();
+    else if (e.key === "e" || e.key === "E") $("btn-explore").click();
+    else if ((e.key === "t" || e.key === "T") && miss) $("btn-takeback").click();
+    else if ((e.key === "g" || e.key === "G") && !$("btn-engine").hidden) $("btn-engine").click();
+    else if ((e.key === "a" || e.key === "A") && !$("ana-pane").hidden) $("btn-ana").click();
+    else if ((e.key === "-" || e.key === "_") && !e.ctrlKey && !e.metaKey) $("ui-minus").click();
+    else if ((e.key === "+" || e.key === "=") && !e.ctrlKey && !e.metaKey) $("ui-plus").click();
+    else if (e.key === "0" && !e.ctrlKey && !e.metaKey) $("ui-reset").click();
+    else return;
+    e.preventDefault();
+  });
+
+  // ---------- filters & settings ----------
+  for (const id of ["f-min", "f-max"]) {
+    const sel = $(id);
+    for (let m = 5; m <= 23; m += 2) sel.insertAdjacentHTML("beforeend", `<option value="${m}">M${m}</option>`);
+  }
+  $("f-min").value = "5"; $("f-max").value = "23";
+  ["f-rule", "f-side", "f-level", "f-fav", "f-kind", "f-min", "f-max"].forEach((id) => $(id).addEventListener("change", () => { saveSettings(); renderList(); }));
+  ["chk-numbers", "chk-forbid", "chk-hover", "chk-zen", "chk-marks", "chk-auto-next"].forEach((id) => $(id).addEventListener("change", () => { saveSettings(); render(); }));
+  $("chk-coords").addEventListener("change", () => { saveSettings(); drawStatic(); });
+
+  function applyUiScale() {
+    let v = +$("in-ui-scale").value;
+    if (!(v >= 80 && v <= 160)) { v = 100; $("in-ui-scale").value = "100"; }
+    const z = v / 100;
+    document.querySelector(".left-col").style.zoom = z;
+    document.querySelector(".right-col").style.zoom = z;
+    $("ui-scale-val").textContent = Math.round(z * 100) + "%";
+  }
+  function setUiScale(v) {
+    $("in-ui-scale").value = String(Math.max(80, Math.min(160, Math.round(v / 10) * 10)));
+    applyUiScale(); saveSettings();
+  }
+  $("ui-minus").onclick = () => setUiScale(+$("in-ui-scale").value - 10);
+  $("ui-plus").onclick = () => setUiScale(+$("in-ui-scale").value + 10);
+  $("ui-reset").onclick = () => setUiScale(100);
+
+  const showDelay = () => { $("delay-val").textContent = (+$("in-delay").value / 1000).toFixed(1) + " s"; };
+  $("in-delay").addEventListener("input", () => { showDelay(); saveSettings(); });
+  $("in-engine-nodes").addEventListener("change", saveSettings);
+  for (const id of ["ana-lines", "ana-nodes"]) $(id).addEventListener("change", () => { saveSettings(); if (anaOn) { anaKey = null; syncAnalysis(); } });
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        pIdx, rule: $("f-rule").value, side: $("f-side").value, kind: $("f-kind").value, level: $("f-level").value, fav: $("f-fav").value, zen: $("chk-zen").checked,
+        min: $("f-min").value, max: $("f-max").value, delay: $("in-delay").value, engineNodes: $("in-engine-nodes").value, anaLines: $("ana-lines").value, anaNodes: $("ana-nodes").value, uiScale: $("in-ui-scale").value,
+        numbers: $("chk-numbers").checked, coords: $("chk-coords").checked,
+        forbid: $("chk-forbid").checked, hover: $("chk-hover").checked, marks: $("chk-marks").checked,
+        autoNext: $("chk-auto-next").checked, boardBg, boardLine, stoneStyle: stoneStyleId,
+      }));
+    } catch {}
+  }
+  function restoreSettings() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null"); } catch {}
+    if (!s) { setBoardColor(boardBg, boardLine); setStoneStyle(stoneStyleId); return 0; }
+    for (const [id, k] of [["f-rule", "rule"], ["f-side", "side"], ["f-level", "level"], ["f-fav", "fav"], ["f-kind", "kind"], ["f-min", "min"], ["f-max", "max"], ["in-delay", "delay"], ["in-engine-nodes", "engineNodes"], ["ana-lines", "anaLines"], ["ana-nodes", "anaNodes"], ["in-ui-scale", "uiScale"]]) if (s[k] != null) $(id).value = s[k];
+    if (!$("f-min").value) $("f-min").value = "5";
+    if (!$("f-max").value) $("f-max").value = "23";
+    for (const [id, k] of [["chk-numbers", "numbers"], ["chk-coords", "coords"], ["chk-forbid", "forbid"], ["chk-hover", "hover"], ["chk-zen", "zen"], ["chk-marks", "marks"], ["chk-auto-next", "autoNext"]]) if (s[k] != null) $(id).checked = !!s[k];
+    setBoardColor(s.boardBg || BOARD_PALETTES[0].bg, s.boardLine || BOARD_PALETTES[0].line);
+    setStoneStyle(s.stoneStyle || "slate");
+    return s.pIdx | 0;
+  }
+
+  // ---------- theme (dark default like Lichess & Super Chess) ----------
+  function applyTheme(light) {
+    document.body.classList.toggle("light", light);
+    $("btn-theme").textContent = light ? "Dark" : "Light";
+    try { localStorage.setItem("mnk_playground_theme", light ? "light" : "dark"); } catch {}
+  }
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem("mnk_playground_theme"); } catch {}
+  applyTheme(savedTheme === "light");
+  $("btn-theme").onclick = () => applyTheme(!document.body.classList.contains("light"));
+
+  if (!PZ.length) { $("verdict-main").textContent = "No puzzles found"; $("verdict-sub").textContent = "puzzles.js is missing or empty."; return; }
+  const start = restoreSettings();
+  showDelay();
+  applyUiScale();
+  loadPuzzle(Math.min(start, PZ.length - 1));
+
+  // ---------- server ping + automatic Rapfi WASM fallback ----------
+  let pinging = false;
+  let wasmStarted = false;
+  function startWasmFallback() {
+    if (wasmStarted || !window.RapfiWasm) return;
+    wasmStarted = true;
+    engineStatusText = "Loading Rapfi WASM…";
+    $("engine-status").textContent = engineStatusText;
+    render();
+    window.RapfiWasm.init((st) => {
+      if (engineMode === "native") return;
+      if (st.ready) {
+        engineMode = "wasm";
+        engineOK = true;
+        engineStatusText = "Rapfi WASM";
+        $("engine-status").textContent = "Rapfi WASM is running in browser.";
+      } else {
+        engineStatusText = st.text || "Loading Rapfi WASM…";
+        $("engine-status").textContent = engineStatusText;
+      }
+      render();
+    });
+  }
+  function ping() {
+    if (pinging) return;
+    pinging = true;
+    fetch("/api/ping", { cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error("no server");
+      return r.json();
+    }).then((j) => {
+      pinging = false;
+      if (!j.ok) throw new Error("not ok");
+      engineMode = "native";
+      engineOK = true;
+      fileOK = true;
+      if (!fileSynced) syncFromFile();
+      $("engine-status").textContent = "Rapfi (native) is running.";
+      render();
+    }).catch(() => {
+      pinging = false;
+      fileOK = false; fileSynced = false;
+      saveProgress();
+      if (engineMode !== "wasm") {
+        engineOK = false;
+        startWasmFallback();
+      }
+    });
+  }
+  ping();
+})();
+</script>
 </body>
 </html>

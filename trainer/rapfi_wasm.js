@@ -5,6 +5,7 @@
 (() => {
   "use strict";
 
+  const SCRIPT_DIR = new URL(".", (document.currentScript && document.currentScript.src) || location.href).href;
   let worker = null;
   let ready = false;
   let loading = false;
@@ -21,8 +22,7 @@
     }
     ready = false;
     loading = true;
-    const base = new URL(".", location.href).href;
-    worker = new Worker(base + "rapfi_worker.js");
+    worker = new Worker(SCRIPT_DIR + "rapfi_worker.js");
     worker.onmessage = (e) => {
       const m = e.data || {};
       if (m.type === "status") {
@@ -62,7 +62,7 @@
       const ws = readyWaiters.splice(0);
       ws.forEach((fn) => fn(false));
     };
-    worker.postMessage({ type: "init", wasmDir: base + "wasm/" });
+    worker.postMessage({ type: "init", wasmDir: SCRIPT_DIR + "wasm/" });
   }
 
   function ensureReady() {
