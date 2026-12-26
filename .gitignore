@@ -1,0 +1,5 @@
+trainer/progress.json
+__pycache__/
+*.pyc
+*.tmp
+.DS_Store

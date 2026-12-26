@@ -1,0 +1,849 @@
+#!/usr/bin/env python3
+"""
+rapfi_engine - explore (n,n,5) positions with the Rapfi gomoku engine and save the results as CSV.
+
+This is a playing engine, not a solver. Its evaluations are the engine's opinion of a position,
+like the analysis in Gomocalc, and are never part of a proof.
+
+The engine is the official Rapfi 0.43.01 release in shared_assets/rapfi_release/, with the
+classical pattern evaluation (default) or the mix9svq NNUE network (--nnue, 15x15 and larger only).
+The network gives wrong evaluations below 15x15, so the tool refuses --nnue there.
+
+Analyse one position (default mode), keep the best 4 lines:
+    shared_assets/rapfi_engine 12 12 5 --opening g6f7g5g4 --threads 16 --nodes 1000M --pv 4
+
+Let the engine play against itself from an opening, 10 games:
+    shared_assets/rapfi_engine 12 12 5 --opening g6f7 --play --repeat 10 --nodes 20M --out games.csv
+
+Self-play with a budget that falls as the game goes on (1000M nodes up to ply 35, 100M up to
+ply 85, 10M after that). These plies are chosen for 12x12; other sizes need their own schedule. Every game is still played until five in a row or a full board:
+    shared_assets/rapfi_engine 12 12 5 --opening g6g7g8 --play --schedule 1000M:35,100M:85,10M
+
+Limits of Rapfi: k must be 5, the board must be square (m == n), and n is at most 22.
+Moves use the notation of this project: column letter a, b, ... and row number 1..n, e.g. g6.
+"""
+
+import argparse
+import csv
+import os
+import queue
+import random
+import re
+import subprocess
+import sys
+import threading
+import time
+
+# The freestyle network declares boards 13 to 22, but its evaluations are wrong below 15x15
+# (observed by the user, December 2026), so --nnue is refused on smaller boards.
+NNUE_MIN_SIZE = 15
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ENGINE_DIR = os.path.join(HERE, "rapfi_release")
+VALUE_MATE = 30000
+MATE_THRESHOLD = VALUE_MATE - 500
+RULES = {"freestyle": 0, "standard": 1, "renju": 4}
+
+ANALYSIS_COLUMNS = [
+    "board_size", "rule", "evaluator", "opening", "side_to_move", "pv_rank", "move",
+    "eval", "eval_black", "winrate", "winrate_black", "is_mate", "mate_in_plies",
+    "depth", "seldepth", "nodes", "time_ms", "nps", "pv", "engine_choice", "viewer_url", "node_limit",
+]
+PLAY_COLUMNS = [
+    "game_id", "board_size", "rule", "evaluator", "opening", "ply", "side", "move",
+    "eval_black", "winrate_black", "is_mate", "mate_in_plies",
+    "depth", "seldepth", "nodes", "time_ms", "nps", "pv", "node_limit",
+]
+LINES_COLUMNS = [
+    "game_id", "ply", "side", "pv_rank", "move", "eval_black", "winrate_black", "is_mate",
+    "mate_in_plies", "depth", "seldepth", "nodes", "time_ms", "pv", "node_limit",
+]
+SUMMARY_COLUMNS = [
+    "game_id", "board_size", "rule", "evaluator", "winner", "reason", "total_plies",
+    "total_nodes", "total_time_ms", "avg_nps", "opening", "movelist", "viewer_url", "node_schedule",
+]
+
+
+# ----------------------------------------------------------------------------- parsing helpers
+
+def parse_count(text):
+    """'1000M' -> 1_000_000_000. Accepts K, M, G (or B) suffixes; 0 means no limit."""
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*([kKmMgGbB]?)\s*", text)
+    if not m:
+        raise argparse.ArgumentTypeError(f"cannot read node count '{text}'")
+    mult = {"": 1, "k": 10**3, "m": 10**6, "g": 10**9, "b": 10**9}[m.group(2).lower()]
+    return int(float(m.group(1)) * mult)
+
+
+def parse_schedule(text):
+    """'1000M:41,100M:100,10M' -> [(41, 1e9), (100, 1e8), (None, 1e7)].
+    Each part is NODES:LAST_PLY, so 1000M:41 means 1000M nodes for every move up to and
+    including ply 41. The last part has no ply and covers the rest of the game."""
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if not parts:
+        raise argparse.ArgumentTypeError("empty --schedule")
+    out, prev = [], 0
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        if ":" in part:
+            nodes_txt, ply_txt = part.split(":", 1)
+            if not ply_txt.strip().isdigit():
+                raise argparse.ArgumentTypeError(f"cannot read ply in '{part}'")
+            upto = int(ply_txt)
+            if upto <= prev:
+                raise argparse.ArgumentTypeError(f"plies in --schedule must increase ('{part}')")
+            prev = upto
+        elif last:
+            nodes_txt, upto = part, None
+        else:
+            raise argparse.ArgumentTypeError(f"'{part}' needs a last ply, like {part}:41")
+        out.append((upto, parse_count(nodes_txt)))
+    if out[-1][0] is not None:
+        out.append((None, out[-1][1]))  # past the last ply, keep the last budget
+    return out
+
+
+def node_limit(args, ply):
+    """Node budget for the search that plays move number `ply` (the first move of the game is ply 1)."""
+    if args.schedule:
+        for upto, nodes in args.schedule:
+            if upto is None or ply <= upto:
+                return nodes
+    return args.nodes
+
+
+def schedule_text(args):
+    if not args.schedule:
+        return fmt_nodes(args.nodes) if args.nodes else "none"
+    def short(v):  # 1000000000 -> 1000M, as the user writes it
+        for unit, size in (("M", 10**6), ("K", 10**3)):
+            if v and v % size == 0:
+                return f"{v // size}{unit}"
+        return str(v)
+    return ",".join(short(n) + ("" if upto is None else f":{upto}") for upto, n in args.schedule)
+
+
+def ensure_header(path, columns):
+    """Before appending to an existing CSV, make sure its header has every column. A file written
+    by an older version of this tool lacks the newer columns; it is rewritten once with the new
+    header, and its old rows get empty values in the new columns."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))
+    header = rows[0] if rows else []
+    if header == columns:
+        return
+    if not set(header) <= set(columns):
+        sys.exit(f"{path} has columns this tool does not write; use another --out or --overwrite")
+    tmp = path + ".tmp"
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(columns)
+        for r in rows[1:]:
+            d = dict(zip(header, r))
+            w.writerow([d.get(c, "") for c in columns])
+    os.replace(tmp, path)
+    print(f"Added the new column(s) {', '.join(c for c in columns if c not in header)} to {path}")
+
+
+def parse_bytes(text):
+    """'4G' -> 4 GiB in bytes."""
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*([kKmMgG]?)[bB]?\s*", text)
+    if not m:
+        raise argparse.ArgumentTypeError(f"cannot read memory size '{text}'")
+    mult = {"": 1, "k": 2**10, "m": 2**20, "g": 2**30}[m.group(2).lower()]
+    return int(float(m.group(1)) * mult)
+
+
+def parse_duration_ms(text):
+    """'30s' -> 30000, '500ms' -> 500, '2m' -> 120000, plain number = seconds."""
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*(ms|s|m|h)?\s*", text)
+    if not m:
+        raise argparse.ArgumentTypeError(f"cannot read duration '{text}'")
+    mult = {None: 1000, "ms": 1, "s": 1000, "m": 60000, "h": 3600000}[m.group(2)]
+    return int(float(m.group(1)) * mult)
+
+
+def parse_moves(text, n):
+    """'g6f7g5g4', 'g6 f7, g12' -> list of (x, y) with x = column 0.., y = row 0.."""
+    s = re.sub(r"[\s,;]+", "", text.lower())
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if not ("a" <= c <= "z"):
+            raise ValueError(f"unexpected '{s[i:]}' in move list")
+        x = ord(c) - ord("a")
+        j = i + 1
+        while j < len(s) and s[j].isdigit():
+            j += 1
+        digits = s[i + 1:j]
+        if not digits:
+            raise ValueError(f"move '{c}' has no row number")
+        # Take two digits only if they form a row on this board, else one digit.
+        if len(digits) >= 2 and 1 <= int(digits[:2]) <= n:
+            row, i = int(digits[:2]), i + 3
+        else:
+            row, i = int(digits[0]), i + 2
+        if not (0 <= x < n and 1 <= row <= n):
+            raise ValueError(f"move {c}{row} is outside the {n}x{n} board")
+        out.append((x, row - 1))
+    if len(set(out)) != len(out):
+        raise ValueError("the opening plays the same cell twice")
+    return out
+
+
+def cell(x, y):
+    return f"{chr(ord('a') + x)}{y + 1}"
+
+
+def viewer_url(cells, n):
+    """Link that opens a move sequence in the explorer (needs `python3 12,12,5/explorer/serve_12125.py 8212`).
+    Only (12,12,5) has an explorer that takes a move list, so other sizes get no link."""
+    if n != 12 or not cells:
+        return ""
+    return "http://127.0.0.1:8212/viewer_12125.html#moves=" + "".join(cells)
+
+
+def txt_path(args, csv_path):
+    return args.txt or os.path.splitext(csv_path)[0] + ".txt"
+
+
+def write_txt_line(args, path, cells):
+    """Rapfi-style move list: all moves joined with no separator, e.g. g6f7g5g4. One line per game."""
+    with open(path, "w" if args.overwrite and not getattr(args, "_txt_started", False) else "a",
+              encoding="utf-8") as f:
+        f.write("".join(cells) + "\n")
+    args._txt_started = True
+
+
+def mate_info(value):
+    """Rapfi mate scores are VALUE_MATE - plies. Returns (is_mate, signed plies or '')."""
+    if abs(value) >= MATE_THRESHOLD:
+        plies = VALUE_MATE - abs(value)
+        return 1, plies if value > 0 else -plies
+    return 0, ""
+
+
+def five_in_row(stones, x, y, n, exact):
+    """True if the stone just played at (x, y) makes five (exact=True: exactly five)."""
+    for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+        count = 1
+        for sgn in (1, -1):
+            k = 1
+            while (x + sgn * k * dx, y + sgn * k * dy) in stones and 0 <= x + sgn * k * dx < n \
+                    and 0 <= y + sgn * k * dy < n:
+                count += 1
+                k += 1
+        if (count == 5) if exact else (count >= 5):
+            return True
+    return False
+
+
+# ----------------------------------------------------------------------------- engine process
+
+def pick_binary():
+    flags = ""
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("flags"):
+                    flags = " " + line.split(":", 1)[1] + " "
+                    break
+    except OSError:
+        pass
+    order = [("avx512vnni", " avx512_vnni "), ("avx512", " avx512f "), ("avxvnni", " avx_vnni "),
+             ("avx2", " avx2 "), ("sse", "")]
+    for name, flag in order:
+        path = os.path.join(ENGINE_DIR, f"pbrain-rapfi-linux-clang-{name}")
+        if os.path.exists(path) and (flag == "" or flag in flags):
+            return path
+    sys.exit(f"No Rapfi binary found in {ENGINE_DIR}")
+
+
+class Engine:
+    def __init__(self, args):
+        self.args = args
+        binary = args.binary or pick_binary()
+        if not os.access(binary, os.X_OK):
+            os.chmod(binary, 0o755)
+        config = "config.toml" if args.nnue else "config_classical.toml"
+        self.proc = subprocess.Popen(
+            [binary, "--config", config], cwd=ENGINE_DIR, text=True, bufsize=1,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.binary = os.path.basename(binary)
+        # A reader thread lets reads time out, which sync() needs (see there).
+        self.lines = queue.Queue()
+        threading.Thread(target=self._reader, daemon=True).start()
+        # Set when Rapfi reports that no network fits this board size and rule, in which case it
+        # silently uses the classical evaluation. The freestyle network declares sizes 13 to 22.
+        self.nnue_unavailable = False
+        n = args.n
+        self.send(f"START {n}")
+        self.wait_for(lambda l: l == "OK", f"START {n}")
+        self.send(f"INFO RULE {RULES[args.rule]}")
+        self.send(f"INFO THREAD_NUM {args.threads}")
+        self.send(f"INFO MAX_MEMORY {args.hash}")
+        self.send(f"INFO MAX_NODE {args.nodes}")
+        self.max_nodes = args.nodes
+        big = 2_000_000_000
+        self.send(f"INFO TIMEOUT_TURN {args.time if args.time else big}")
+        self.send(f"INFO TIMEOUT_MATCH {big}")
+        self.send(f"INFO TIME_LEFT {big}")
+        self.send("INFO SHOW_DETAIL 2")  # makes Rapfi print INFO blocks for every depth and line
+        self.send("INFO PONDERING 0")
+        if args.depth:
+            self.send(f"INFO MAX_DEPTH {args.depth}")
+
+    def send(self, line):
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def _reader(self):
+        for line in self.proc.stdout:
+            self.lines.put(line.rstrip("\r\n"))
+        self.lines.put(None)
+
+    def readline(self, timeout=None):
+        """Next engine line. Raises queue.Empty after `timeout` seconds (None = wait forever).
+        Waits in short steps so that Ctrl+C is noticed."""
+        deadline = None if timeout is None else time.time() + timeout
+        while True:
+            step = 0.2 if deadline is None else max(0.0, min(0.2, deadline - time.time()))
+            try:
+                line = self.lines.get(timeout=step)
+                break
+            except queue.Empty:
+                if deadline is not None and time.time() >= deadline:
+                    raise
+        if line is None:
+            raise RuntimeError("Rapfi stopped unexpectedly (run with --verbose to see its messages)")
+        if "disabled: no compatible weight" in line:
+            self.nnue_unavailable = True
+        return line
+
+    def evaluator(self):
+        if not self.args.nnue:
+            return "classical"
+        return "classical (no network for this size)" if self.nnue_unavailable else "nnue"
+
+    def warn_if_no_network(self):
+        if self.args.nnue and self.nnue_unavailable:
+            print(f"WARNING: the {self.args.rule} network does not support a {self.args.n}x{self.args.n} board, "
+                  f"so Rapfi used its classical evaluation. Rows are labelled accordingly.")
+
+    def wait_for(self, pred, what):
+        while True:
+            line = self.readline()
+            if line.startswith("ERROR"):
+                raise RuntimeError(f"Rapfi refused {what}: {line}")
+            if pred(line):
+                return line
+            if self.args.verbose:
+                print("  [rapfi]", line)
+
+    def sync(self):
+        """Wait until Rapfi is idle. Rapfi silently drops every command except STOP/END while its
+        'thinking' flag is set, and the flag can still be set just after it prints its move. So
+        send ABOUT until Rapfi answers it; only then is the next command safe."""
+        for _ in range(100):
+            self.send("ABOUT")
+            try:
+                while True:
+                    line = self.readline(timeout=0.3)
+                    if line.startswith("name="):
+                        return
+                    if self.args.verbose:
+                        print("  [rapfi]", line)
+            except queue.Empty:
+                continue
+        raise RuntimeError("Rapfi did not become idle")
+
+    def clear_hash(self):
+        self.sync()
+        self.send("YXHASHCLEAR")
+
+    def search(self, stones, side, num_pv, on_block=None, nodes=None):
+        """stones: list of ((x, y), color) with color 0 = Black, 1 = White.
+        nodes: node limit for this search (None keeps the current one).
+        Returns (best_move, blocks) where blocks is every INFO block Rapfi printed."""
+        self.sync()
+        if nodes is not None and nodes != self.max_nodes:
+            self.send(f"INFO MAX_NODE {nodes}")
+            self.max_nodes = nodes
+        self.send("YXBOARD")
+        for (x, y), color in stones:
+            self.send(f"{x},{y},{1 if color == side else 2}")
+        self.send("DONE")
+        self.send(f"YXNBEST {num_pv}")
+        blocks, cur = [], None
+        stopped = False
+        while True:
+            try:
+                line = self.readline()
+            except KeyboardInterrupt:
+                # First Ctrl+C: ask Rapfi to stop and report what it has; second Ctrl+C: quit.
+                if stopped:
+                    raise
+                stopped = True
+                print("\nStopping the search; Rapfi reports its current best lines...")
+                self.send("YXSTOP")
+                continue
+            if line.startswith("ERROR"):
+                raise RuntimeError(line)
+            if re.fullmatch(r"\d+,\d+", line):
+                x, y = map(int, line.split(","))
+                return (x, y), blocks
+            if not line.startswith("INFO "):
+                if self.args.verbose:
+                    print("  [rapfi]", line)
+                continue
+            parts = line.split(" ", 2)
+            key = parts[1]
+            val = parts[2] if len(parts) > 2 else ""
+            if key == "PV":
+                if val == "DONE":
+                    if cur is not None:
+                        blocks.append(cur)
+                        if on_block:
+                            on_block(cur)
+                    cur = None
+                else:
+                    cur = {"pv_index": int(val)}
+            elif cur is not None:
+                cur[key] = val
+
+    def close(self):
+        try:
+            self.send("END")
+            self.proc.wait(timeout=10)
+        except Exception:
+            self.proc.kill()
+
+
+def block_to_record(block, n):
+    raw = block.get("EVAL", "0").strip()
+    m = re.fullmatch(r"([+-]?)M(\d+)", raw)  # Rapfi prints mates as +M25 / -M25 (plies)
+    if m:
+        plies = int(m.group(2))
+        value = (VALUE_MATE - plies) * (-1 if m.group(1) == "-" else 1)
+    else:
+        value = int(raw)
+    winrate = float(block.get("WINRATE", "nan"))
+    line = []
+    for tok in block.get("BESTLINE", "").split():
+        x, y = map(int, tok.split(","))
+        line.append(cell(x, y))
+    is_mate, mate_plies = mate_info(value)
+    return {
+        "pv_rank": block["pv_index"] + 1,
+        "move": line[0] if line else "",
+        "eval": value,
+        "winrate": winrate,
+        "is_mate": is_mate,
+        "mate_in_plies": mate_plies,
+        "depth": int(block.get("DEPTH", "0")),
+        "seldepth": int(block.get("SELDEPTH", "0")),
+        "nodes": int(block.get("TOTALNODES", "0")),
+        "time_ms": int(block.get("TOTALTIME", "0")),
+        "nps": int(block.get("SPEED", "0")),
+        "pv": " ".join(line),
+    }
+
+
+def fmt_eval(rec):
+    if rec["is_mate"]:
+        p = rec["mate_in_plies"]
+        return f"{'+' if p > 0 else '-'}M{abs(p)}"
+    return f"{rec['eval']:+d}"
+
+
+def fmt_nodes(v):
+    for unit, size in (("G", 10**9), ("M", 10**6), ("K", 10**3)):
+        if v >= size:
+            return f"{v / size:.1f}{unit}"
+    return str(v)
+
+
+# ----------------------------------------------------------------------------- modes
+
+def analyse(args, engine, opening):
+    stones = [(mv, i % 2) for i, mv in enumerate(opening)]
+    side = len(opening) % 2
+    side_name = "Black" if side == 0 else "White"
+    opening_txt = " ".join(cell(*mv) for mv in opening)
+    evaluator = engine.evaluator()
+    print(f"{args.n}x{args.n} k=5 {args.rule}, {evaluator} ({engine.binary}), {args.threads} threads, "
+          f"node limit {fmt_nodes(node_limit(args, len(opening) + 1)) if node_limit(args, len(opening) + 1) else 'none'}, "
+          f"time limit {str(args.time) + ' ms' if args.time else 'none'}, {args.pv} line(s)")
+    print(f"Position: {opening_txt or '(empty board)'}, {side_name} to move\n")
+
+    last = {}
+    all_rows = []
+
+    def on_block(block):
+        rec = block_to_record(block, args.n)
+        last[rec["pv_rank"]] = rec
+        if args.every_depth:
+            all_rows.append(rec)
+        if not args.quiet and rec["pv_rank"] == 1:
+            wr = "" if rec["winrate"] != rec["winrate"] else f" W {rec['winrate'] * 100:5.1f}%"
+            print(f"  depth {rec['depth']:>3}-{rec['seldepth']:<3} {fmt_eval(rec):>7}{wr}  "
+                  f"{fmt_nodes(rec['nodes']):>7} nodes  {fmt_nodes(rec['nps']):>6}/s  "
+                  f"{rec['time_ms'] / 1000:7.1f}s  {rec['pv'][:80]}")
+
+    t0 = time.time()
+    nodes = node_limit(args, len(opening) + 1)
+    best, _ = engine.search(stones, side, args.pv, on_block, nodes=nodes)
+    evaluator = engine.evaluator()
+    print()
+    engine.warn_if_no_network()
+    print(f"Best move: {cell(*best)}  ({time.time() - t0:.1f} s)")
+    final = [last[k] for k in sorted(last)]
+    if final and final[0]["move"] != cell(*best):
+        print(f"  Note: Rapfi's choice {cell(*best)} comes from depth {final[0]['depth'] + 1}, which the limit "
+              f"interrupted; the lines below are from the last completed depth.")
+    for rec in final:
+        wr = "" if rec["winrate"] != rec["winrate"] else f"  W {rec['winrate'] * 100:5.1f}%"
+        print(f"  {rec['pv_rank']}. {rec['move']:<4} {fmt_eval(rec):>7}{wr}  depth {rec['depth']}-{rec['seldepth']}  "
+              f"pv {rec['pv']}")
+
+    rows = all_rows if args.every_depth else final
+    out = args.out or "rapfi_analysis.csv"
+    new = not os.path.exists(out) or args.overwrite
+    if not new:
+        ensure_header(out, ANALYSIS_COLUMNS)
+    with open(out, "w" if args.overwrite else "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=ANALYSIS_COLUMNS)
+        if new:
+            w.writeheader()
+        for rec in rows:
+            black = side == 0
+            w.writerow({
+                **rec,
+                "board_size": args.n, "rule": args.rule, "evaluator": evaluator,
+                "opening": opening_txt, "side_to_move": side_name,
+                "eval_black": rec["eval"] if black else -rec["eval"],
+                "mate_in_plies": rec["mate_in_plies"] if (black or rec["mate_in_plies"] == "")
+                else -rec["mate_in_plies"],
+                "winrate_black": rec["winrate"] if black else 1.0 - rec["winrate"],
+                "engine_choice": cell(*best), "node_limit": nodes,
+                "viewer_url": viewer_url(opening_txt.split() + rec["pv"].split(), args.n),
+            })
+    if final and args.n == 12:
+        print(f"\nOpen line 1 (opening + engine's predicted continuation) in the explorer:\n  "
+              f"{viewer_url(opening_txt.split() + final[0]['pv'].split(), args.n)}")
+    print(f"\n{len(rows)} row(s) {'written to' if new else 'appended to'} {out}")
+    if final:
+        tp = txt_path(args, out)
+        write_txt_line(args, tp, opening_txt.split() + final[0]["pv"].split())
+        print(f"Line 1 as a move list -> {tp}")
+
+
+def play(args, engine, opening):
+    out = args.out or "rapfi_selfplay.csv"
+    stem, ext = os.path.splitext(out)
+    summary_path = f"{stem}_summary{ext or '.csv'}"
+    evaluator = engine.evaluator()
+    opening_txt = " ".join(cell(*mv) for mv in opening)
+    mode = "w" if args.overwrite else "a"
+    new_moves = not os.path.exists(out) or args.overwrite
+    new_summary = not os.path.exists(summary_path) or args.overwrite
+    # With --pv N > 1 every move is searched with N lines; Rapfi plays line 1, which goes to the
+    # main CSV as usual, and all N lines of every move go to <out>_lines.csv.
+    lines_path = f"{stem}_lines{ext or '.csv'}"
+    new_lines = not os.path.exists(lines_path) or args.overwrite
+    fl = wl = None
+    if args.pv > 1:
+        if not new_lines:
+            ensure_header(lines_path, LINES_COLUMNS)
+        fl = open(lines_path, mode, newline="", encoding="utf-8")
+        wl = csv.DictWriter(fl, fieldnames=LINES_COLUMNS)
+        if new_lines:
+            wl.writeheader()
+    if not new_moves:
+        ensure_header(out, PLAY_COLUMNS)
+    if not new_summary:
+        ensure_header(summary_path, SUMMARY_COLUMNS)
+    exact_black = args.rule in ("standard", "renju")
+    exact_white = args.rule == "standard"
+    print(f"Self-play on {args.n}x{args.n} k=5 {args.rule}, {evaluator}, {args.threads} threads, "
+          f"node limit {schedule_text(args)}, {args.pv} line(s) per move, {args.repeat} game(s), "
+          f"opening {opening_txt or '(empty)'}")
+
+    with open(out, mode, newline="", encoding="utf-8") as fm, \
+            open(summary_path, mode, newline="", encoding="utf-8") as fs:
+        wm = csv.DictWriter(fm, fieldnames=PLAY_COLUMNS)
+        ws = csv.DictWriter(fs, fieldnames=SUMMARY_COLUMNS)
+        if new_moves:
+            wm.writeheader()
+        if new_summary:
+            ws.writeheader()
+        for g in range(1, args.repeat + 1):
+            engine.clear_hash()
+            moves = list(opening)
+            stones = {mv: i % 2 for i, mv in enumerate(moves)}
+            winner, reason = "", ""
+            for i, mv in enumerate(moves):  # a finished opening is reported, not played on
+                if five_in_row({p for p, c in stones.items() if c == i % 2}, *mv, args.n,
+                               exact_black if i % 2 == 0 else exact_white):
+                    winner, reason = ("Black" if i % 2 == 0 else "White"), "five in the opening"
+            total_nodes = total_ms = 0
+            mate_seen = False  # has Rapfi reported a forced win (for either side) in this game?
+            rng = random.Random(args.seed + g if args.seed is not None else None)
+            bias_white = args.bias_win == "white"
+            bias_black = args.bias_win == "black"
+            nodes_black = args.nodes_black if args.nodes_black is not None else (
+                10_000 if bias_white else (40_000 if bias_black else None))
+            nodes_white = args.nodes_white if args.nodes_white is not None else (
+                40_000 if bias_white else (10_000 if bias_black else None))
+            initial_rand_done = False
+            next_rand_ply = args.bias_interval if args.bias_interval > 0 else 0
+            white_has_mate = False
+            black_has_mate = False
+            while not winner:
+                if len(moves) >= args.n * args.n:
+                    winner, reason = "Draw", "board full"
+                    break
+                if args.max_plies and len(moves) >= args.max_plies:
+                    winner, reason = "Unfinished", f"stopped at {args.max_plies} plies"
+                    break
+                if args.draw_after and len(moves) >= args.draw_after and not mate_seen:
+                    winner, reason = "Draw", f"no forced win found in {args.draw_after} plies"
+                    break
+                ply = len(moves) + 1
+                side = len(moves) % 2
+                black = side == 0
+                do_random = False
+                if bias_white and black:
+                    if not initial_rand_done:
+                        do_random = True
+                        initial_rand_done = True
+                    elif next_rand_ply and ply >= next_rand_ply:
+                        while next_rand_ply <= ply:
+                            next_rand_ply += args.bias_interval
+                        if not white_has_mate:
+                            do_random = True
+                elif bias_black and not black:
+                    if next_rand_ply and ply >= next_rand_ply:
+                        while next_rand_ply <= ply:
+                            next_rand_ply += args.bias_interval
+                        if not black_has_mate:
+                            do_random = True
+                if do_random:
+                    empty = [(x, y) for x in range(args.n) for y in range(args.n) if (x, y) not in stones]
+                    if args.rule == "renju":
+                        black_stones = {p for p, c in stones.items() if c == 0}
+                        safe = [
+                            (x, y) for (x, y) in empty
+                            if all((x + dx, y + dy) not in black_stones
+                                   for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                        ]
+                        if safe:
+                            empty = safe
+                    best = rng.choice(empty)
+                    rec = None
+                    nodes = 0
+                else:
+                    if black and nodes_black is not None:
+                        nodes = nodes_black
+                    elif (not black) and nodes_white is not None:
+                        nodes = nodes_white
+                    else:
+                        nodes = node_limit(args, ply)
+                    best, blocks = engine.search([(m, i % 2) for i, m in enumerate(moves)], side, args.pv,
+                                                 nodes=nodes)
+                    pv1 = [b for b in blocks if b["pv_index"] == 0]
+                    rec = block_to_record(pv1[-1], args.n) if pv1 else None
+                    if black:
+                        black_has_mate = bool(rec and rec["is_mate"] and rec["eval"] > 0)
+                    else:
+                        white_has_mate = bool(rec and rec["is_mate"] and rec["eval"] > 0)
+                    if wl is not None:
+                        # Rapfi reports all lines again at every depth. When the node limit stops it
+                        # partway through a depth, the lower lines still hold the previous depth's
+                        # ranking, so one move could appear twice. Keep the deepest depth at which
+                        # every line was reported.
+                        by_depth = {}
+                        for bl in blocks:
+                            by_depth.setdefault(int(bl.get("DEPTH", "0")), {})[bl["pv_index"]] = bl
+                        full = max(len(v) for v in by_depth.values()) if by_depth else 0
+                        done = [d for d, v in by_depth.items() if len(v) == full]
+                        final = by_depth[max(done)] if done else {}
+                        for k in sorted(final):
+                            r = block_to_record(final[k], args.n)
+                            wl.writerow({
+                                "game_id": g, "ply": len(moves) + 1, "side": "Black" if black else "White",
+                                "pv_rank": r["pv_rank"], "move": r["move"],
+                                "eval_black": r["eval"] if black else -r["eval"],
+                                "winrate_black": r["winrate"] if black else 1.0 - r["winrate"],
+                                "is_mate": r["is_mate"],
+                                "mate_in_plies": r["mate_in_plies"] if (black or r["mate_in_plies"] == "")
+                                else -r["mate_in_plies"],
+                                "depth": r["depth"], "seldepth": r["seldepth"], "nodes": r["nodes"],
+                                "time_ms": r["time_ms"], "pv": r["pv"], "node_limit": nodes,
+                            })
+                        fl.flush()
+                moves.append(best)
+                stones[best] = side
+                evaluator = engine.evaluator()
+                row = {
+                    "game_id": g, "board_size": args.n, "rule": args.rule, "evaluator": evaluator,
+                    "opening": opening_txt, "ply": len(moves), "side": "Black" if black else "White",
+                    "move": cell(*best), "node_limit": nodes,
+                }
+                if do_random:
+                    row["pv"] = "random"
+                if rec and rec["is_mate"]:
+                    mate_seen = True
+                if rec:
+                    total_nodes += rec["nodes"]
+                    total_ms += rec["time_ms"]
+                    row.update({
+                        "eval_black": rec["eval"] if black else -rec["eval"],
+                        "winrate_black": rec["winrate"] if black else 1.0 - rec["winrate"],
+                        "is_mate": rec["is_mate"],
+                        "mate_in_plies": rec["mate_in_plies"] if (black or rec["mate_in_plies"] == "")
+                        else -rec["mate_in_plies"],
+                        "depth": rec["depth"], "seldepth": rec["seldepth"], "nodes": rec["nodes"],
+                        "time_ms": rec["time_ms"], "nps": rec["nps"], "pv": rec["pv"],
+                    })
+                wm.writerow(row)
+                fm.flush()
+                if not args.quiet:
+                    ev = fmt_eval(rec) if rec else "?"
+                    print(f"  game {g} ply {len(moves):>3} {row['side']:<5} {row['move']:<4} "
+                          f"eval(side to move) {ev:>7}  depth {row.get('depth', ''):<3} "
+                          f"nodes {fmt_nodes(row.get('nodes') or 0):>7} / {fmt_nodes(nodes) if nodes else 'none'}")
+                mine = {p for p, c in stones.items() if c == side}
+                if five_in_row(mine, *best, args.n, exact_black if black else exact_white):
+                    winner, reason = ("Black" if black else "White"), "five in a row"
+            movelist = " ".join(cell(*m) for m in moves)
+            evaluator = engine.evaluator()
+            ws.writerow({
+                "game_id": g, "board_size": args.n, "rule": args.rule, "evaluator": evaluator,
+                "winner": winner, "reason": reason, "total_plies": len(moves),
+                "total_nodes": total_nodes, "total_time_ms": total_ms,
+                "avg_nps": int(total_nodes * 1000 / total_ms) if total_ms else 0,
+                "opening": opening_txt, "movelist": movelist,
+                "viewer_url": viewer_url(movelist.split(), args.n),
+                "node_schedule": schedule_text(args),
+            })
+            fs.flush()
+            write_txt_line(args, txt_path(args, out), movelist.split())
+            print(f"Game {g}: {winner} ({reason}) after {len(moves)} plies")
+            if args.n == 12:
+                print(f"  explorer: {viewer_url(movelist.split(), args.n)}")
+    if fl is not None:
+        fl.close()
+    engine.warn_if_no_network()
+    print(f"\nMoves -> {out}\nSummary -> {summary_path}\nMove lists -> {txt_path(args, out)}")
+    if fl is not None:
+        print(f"All {args.pv} lines per move -> {lines_path}")
+
+
+# ----------------------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(
+        prog="rapfi_engine",
+        description="Explore (n,n,5) positions with the Rapfi gomoku engine (not a solver).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__.split("\n\n", 1)[1] if "\n\n" in __doc__ else "",
+    )
+    ap.add_argument("m", type=int, help="board width (Rapfi needs m == n)")
+    ap.add_argument("n", type=int, help="board height, at most 22")
+    ap.add_argument("k", type=int, help="stones in a row to win (Rapfi supports only 5)")
+    ap.add_argument("--opening", default="", help="moves played so far, e.g. g6f7g5g4 (Black first)")
+    ap.add_argument("--threads", "--thread", type=int, default=os.cpu_count() or 4,
+                    help="search threads (default: all CPUs)")
+    ap.add_argument("--nodes", type=parse_count, default=None,
+                    help="node limit per search, e.g. 500K, 100M, 1000M; 0 = no limit (default: 100M)")
+    ap.add_argument("--schedule", type=parse_schedule, default=None,
+                    help="node limit that depends on the ply of the move being searched, as NODES:LAST_PLY "
+                         "parts, e.g. 1000M:35,100M:85,10M = 1000M nodes for plies 1-35, 100M for "
+                         "36-85 and 10M after that (plies chosen for 12x12); replaces --nodes")
+    ap.add_argument("--time", type=parse_duration_ms, default=0,
+                    help="time limit per search, e.g. 30s, 500ms, 2m (default: none)")
+    ap.add_argument("--depth", type=int, default=0, help="maximum search depth (default: no limit)")
+    ap.add_argument("--pv", type=int, default=1, help="number of best lines per search (default: 1); with --play, Rapfi plays line 1 and all lines go to <out>_lines.csv")
+    ap.add_argument("--hash", type=parse_bytes, default=parse_bytes("4G"),
+                    help="engine memory, e.g. 2G, 512M (default: 4G)")
+    ap.add_argument("--rule", choices=list(RULES), default="freestyle",
+                    help="freestyle: five or more wins (default); standard: exactly five; renju")
+    nn = ap.add_mutually_exclusive_group()
+    nn.add_argument("--no-nnue", dest="nnue", action="store_false", default=False,
+                    help="use Rapfi's classical pattern evaluation (default)")
+    nn.add_argument("--nnue", dest="nnue", action="store_true",
+                    help=f"use the mix9svq NNUE network; only allowed on {NNUE_MIN_SIZE}x{NNUE_MIN_SIZE} "
+                         "and larger, because it gives wrong evaluations on smaller boards")
+    ap.add_argument("--play", action="store_true", help="let the engine play itself from the opening")
+    ap.add_argument("--repeat", type=int, default=1, help="number of self-play games (default: 1)")
+    ap.add_argument("--draw-after", type=int, default=0, metavar="PLY",
+                    help="self-play: once the game has PLY moves and Rapfi has not reported a forced win "
+                         "(mate) for either side at any move so far, stop and record a draw (default 0: off)")
+    ap.add_argument("--bias-win", "--bias_win", dest="bias_win", choices=["none", "white", "black"], default="none",
+                    help="self-play: bias games toward white (10K B / 40K W, random Black after opening & every "
+                         "--bias-interval plies) or black (40K B / 10K W, random White every --bias-interval plies)")
+    ap.add_argument("--bias-interval", type=int, default=37, metavar="PLY",
+                    help="self-play with --bias-win: ply interval from move 1 for periodic random move (default 37)")
+    ap.add_argument("--nodes-black", type=parse_count, default=None,
+                    help="self-play: override node limit for Black (default: 10K with --bias-win white)")
+    ap.add_argument("--nodes-white", type=parse_count, default=None,
+                    help="self-play: override node limit for White (default: 40K with --bias-win white)")
+    ap.add_argument("--seed", type=int, default=None, help="random seed for --bias-win random moves")
+    ap.add_argument("--max-plies", type=int, default=0, help="stop a self-play game after this many plies")
+    ap.add_argument("--every-depth", action="store_true",
+                    help="analysis: write one CSV row per depth and line, not only the final ones")
+    ap.add_argument("--out", default="",
+                    help="CSV path (default: rapfi_analysis.csv, or rapfi_selfplay.csv with --play)")
+    ap.add_argument("--txt", default="",
+                    help="move-list TXT path, one line per game like g6f7g5g4 (default: CSV path with .txt)")
+    ap.add_argument("--overwrite", action="store_true", help="overwrite the CSV and TXT instead of appending")
+    ap.add_argument("--binary", default="", help="use this Rapfi binary instead of the auto-selected one")
+    ap.add_argument("--quiet", action="store_true", help="print only the final result")
+    ap.add_argument("--verbose", action="store_true", help="also print Rapfi's own messages")
+    args = ap.parse_args()
+
+    if args.schedule and args.nodes is not None:
+        ap.error("use either --nodes or --schedule, not both")
+    if args.nodes is None:
+        args.nodes = args.schedule[0][1] if args.schedule else parse_count("100M")
+    if args.k != 5:
+        ap.error("Rapfi only plays five in a row, so k must be 5")
+    if args.m != args.n:
+        ap.error("Rapfi only supports square boards, so m must equal n")
+    if not 5 <= args.n <= 22:
+        ap.error("Rapfi supports board sizes from 5 to 22")
+    if args.nnue and args.n < NNUE_MIN_SIZE:
+        ap.error(f"--nnue is not allowed on {args.n}x{args.n}: the network gives wrong evaluations below "
+                 f"{NNUE_MIN_SIZE}x{NNUE_MIN_SIZE}. Leave it out to use the classical evaluation.")
+    if args.pv < 1 or args.threads < 1 or args.repeat < 1:
+        ap.error("--pv, --threads and --repeat must be at least 1")
+    try:
+        opening = parse_moves(args.opening, args.n)
+    except ValueError as exc:
+        ap.error(str(exc))
+
+    # Create the output folders before the search, so a long search never ends on a missing folder.
+    for path in (args.out, args.txt):
+        if path and os.path.dirname(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+
+    engine = Engine(args)
+    try:
+        if args.play:
+            play(args, engine, opening)
+        else:
+            analyse(args, engine, opening)
+    except KeyboardInterrupt:
+        print("\nInterrupted; rows written so far are kept.")
+    except RuntimeError as exc:
+        sys.exit(f"Error: {exc}")
+    finally:
+        engine.close()
+
+
+if __name__ == "__main__":
+    main()
