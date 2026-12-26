@@ -1,6 +1,8 @@
 # Tsumegomoku
 
-15x15 Gomoku & Renju tactical puzzle trainer powered by **Rapfi 0.43.01** (`mix9svq` NNUE). It runs directly in the browser via WebAssembly (GitHub Pages / static HTTP), or with native multi-threaded Rapfi locally via `serve.py`.
+**Tsumegomoku** (inspired by Go's *tsumego* and chess tactics trainers) is a 15x15 Gomoku and Renju tactical puzzle trainer focused on exact forced-win calculation. Every puzzle asks you to find the unique fastest forcing sequence (VCF: Victory by Continuous Fours, or VCT: Victory by Continuous Threats) against optimal defense, with every solution tree verified mathematically and cross-checked by **Rapfi 0.43.01** (`mix9svq` NNUE). It runs directly in your browser via WebAssembly (GitHub Pages / static HTTP) or with native multi-threaded Rapfi locally via `serve.py`.
+
+In **Standard Gomoku**, both Black and White win by making an exact line of five stones (overlines of six or more do not count as a win). **Renju** balances Black's strong first-move advantage by forbidding Black from playing double-threes (3-3), double-fours (4-4), and overlines (6+), while White has no restrictions. Standard Gomoku puzzles are live now; Renju puzzles are supported in the trainer UI and rule engine, with the curated Renju puzzle set currently pending.
 
 ## Quick start
 
