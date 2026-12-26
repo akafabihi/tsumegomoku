@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gomoku &amp; Renju Trainer</title>
+<title>Tsumegomoku</title>
+<link rel="icon" href="icon.svg">
 <style>
   :root {
     color-scheme: dark;
@@ -792,6 +793,7 @@
 
 <script src="rules.js"></script>
 <script src="puzzles.js"></script>
+<script src="rapfi_wasm.js"></script>
 <script>
 (() => {
   "use strict";
@@ -869,6 +871,7 @@
     }
   } catch {}
   let fileOK = false, fileSynced = false, saveTimer = null;
+  let engineMode = "none", engineStatusText = "Rapfi off";
   let pIdx = 0;
   let pre = [];
   let line = [];
@@ -1104,8 +1107,18 @@
     const tok = ++thinkToken;
     thinking = true; render();
     try {
-      const r = await fetch(`/api/think?rule=${P().rule}&moves=${movesUpTo(k)}&nodes=${$("in-engine-nodes").value}`);
-      const j = await r.json();
+      let j;
+      if (engineMode === "wasm" && window.RapfiWasm) {
+        j = await window.RapfiWasm.think({
+          rule: P().rule,
+          moves: movesUpTo(k),
+          nodes: +$("in-engine-nodes").value || 0,
+          ms: 1500,
+        });
+      } else {
+        const r = await fetch(`/api/think?rule=${P().rule}&moves=${movesUpTo(k)}&nodes=${$("in-engine-nodes").value}`);
+        j = await r.json();
+      }
       if (tok !== thinkToken) return null;
       if (!j.ok) throw new Error(j.error || "no answer");
       return j;
@@ -1205,8 +1218,17 @@
   async function startAnalysis(key) {
     const [rule, moves] = key.split(":");
     try {
-      const r = await fetch(`/api/analyse?rule=${rule}&moves=${moves}&nodes=${$("ana-nodes").value}&lines=${$("ana-lines").value}`);
-      const j = await r.json();
+      let j;
+      if (engineMode === "wasm" && window.RapfiWasm) {
+        j = await window.RapfiWasm.analyse({
+          rule, moves,
+          nodes: +$("ana-nodes").value || 0,
+          lines: +$("ana-lines").value || 3,
+        });
+      } else {
+        const r = await fetch(`/api/analyse?rule=${rule}&moves=${moves}&nodes=${$("ana-nodes").value}&lines=${$("ana-lines").value}`);
+        j = await r.json();
+      }
       if (!j.ok) throw new Error(j.error);
       if (key !== anaKey) return;
       anaId = j.id;
@@ -1220,7 +1242,9 @@
     clearTimeout(anaTimer);
     if (key !== anaKey) return;
     try {
-      const j = await (await fetch(`/api/status?id=${anaId}`)).json();
+      const j = (engineMode === "wasm" && window.RapfiWasm)
+        ? await window.RapfiWasm.status(anaId)
+        : await (await fetch(`/api/status?id=${anaId}`)).json();
       if (key !== anaKey) return;
       if (j.ok) {
         const prevTop = anaData && anaData.lines && anaData.lines[0] ? anaData.lines[0].move : null;
@@ -1229,7 +1253,7 @@
         const nextTop = j.lines && j.lines[0] ? j.lines[0].move : null;
         if (nextTop !== prevTop) drawOverlay();
       }
-      if (j.ok && j.running) anaTimer = setTimeout(() => pollAnalysis(key), 300);
+      if (j.ok && j.running) anaTimer = setTimeout(() => pollAnalysis(key), 250);
     } catch (e) {
       $("ana-status").textContent = "Rapfi did not answer: " + e.message;
     }
@@ -1237,7 +1261,8 @@
 
   function stopAnalysis() {
     clearTimeout(anaTimer); clearTimeout(anaStartTimer);
-    fetch("/api/stop").catch(() => {});
+    if (engineMode === "wasm" && window.RapfiWasm) window.RapfiWasm.stop();
+    else fetch("/api/stop").catch(() => {});
   }
 
   function scoreText(l, mover) {
@@ -1617,7 +1642,9 @@
     const p = P(), c = attColor();
     $("top-rule-name").textContent = ruleShort(p.rule);
     $("top-eng-dot").classList.toggle("on", engineOK);
-    $("top-eng-label").textContent = engineOK ? "Rapfi ready" : "Rapfi off";
+    $("top-eng-label").textContent = engineOK
+      ? (engineMode === "wasm" ? "Rapfi WASM" : "Rapfi ready")
+      : engineStatusText;
 
     // Left rail puzzle metadata (structured, no middle dots, no "New" badge)
     $("meta-id").textContent = `#${p.id}`;
@@ -2001,24 +2028,52 @@
   applyUiScale();
   loadPuzzle(Math.min(start, PZ.length - 1));
 
-  // ---------- server ping ----------
+  // ---------- server ping + automatic Rapfi WASM fallback ----------
   let pinging = false;
+  let wasmStarted = false;
+  function startWasmFallback() {
+    if (wasmStarted || !window.RapfiWasm) return;
+    wasmStarted = true;
+    engineStatusText = "Loading Rapfi WASM…";
+    $("engine-status").textContent = engineStatusText;
+    render();
+    window.RapfiWasm.init((st) => {
+      if (engineMode === "native") return;
+      if (st.ready) {
+        engineMode = "wasm";
+        engineOK = true;
+        engineStatusText = "Rapfi WASM";
+        $("engine-status").textContent = "Rapfi WASM is running in browser.";
+      } else {
+        engineStatusText = st.text || "Loading Rapfi WASM…";
+        $("engine-status").textContent = engineStatusText;
+      }
+      render();
+    });
+  }
   function ping() {
     if (pinging) return;
     pinging = true;
-    fetch("/api/ping", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    fetch("/api/ping", { cache: "no-store" }).then((r) => {
+      if (!r.ok) throw new Error("no server");
+      return r.json();
+    }).then((j) => {
       pinging = false;
-      engineOK = !!j.ok;
-      fileOK = engineOK;
-      if (fileOK && !fileSynced) syncFromFile();
-      $("engine-status").textContent = engineOK ? "Rapfi is running." : "";
+      if (!j.ok) throw new Error("not ok");
+      engineMode = "native";
+      engineOK = true;
+      fileOK = true;
+      if (!fileSynced) syncFromFile();
+      $("engine-status").textContent = "Rapfi (native) is running.";
       render();
     }).catch(() => {
-      if (engineOK) { engineOK = false; render(); }
+      pinging = false;
       fileOK = false; fileSynced = false;
       saveProgress();
-      $("engine-status").textContent = "Rapfi is off.";
-      setTimeout(() => { pinging = false; ping(); }, 5000);
+      if (engineMode !== "wasm") {
+        engineOK = false;
+        startWasmFallback();
+      }
     });
   }
   ping();
