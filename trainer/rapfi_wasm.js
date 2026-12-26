@@ -58,7 +58,9 @@
     };
     worker.onerror = (err) => {
       loading = false;
-      if (onStatusCb) onStatusCb({ ready: false, text: "Rapfi WASM worker error" });
+      console.error("[RapfiWasm] worker error:", err);
+      const detail = err && err.message ? err.message : (err && err.filename ? err.filename : "check browser console");
+      if (onStatusCb) onStatusCb({ ready: false, text: "Rapfi WASM error: " + detail });
       const ws = readyWaiters.splice(0);
       ws.forEach((fn) => fn(false));
     };

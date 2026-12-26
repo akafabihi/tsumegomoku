@@ -154,9 +154,25 @@ function onStdout(line) {
   }
 }
 
+self.onerror = (msg, src, line) => {
+  self.postMessage({ type: "error", error: `${msg || "worker error"} (${src || ""}:${line || 0})` });
+};
+self.onunhandledrejection = (e) => {
+  self.postMessage({ type: "error", error: String(e && e.reason ? e.reason : e) });
+};
+
 function initEngine(wasmDir) {
   self.postMessage({ type: "status", text: "Loading Rapfi WASM…" });
-  self.importScripts(wasmDir + "rapfi-single-simd128.js");
+  try {
+    self.importScripts(wasmDir + "rapfi-single-simd128.js");
+  } catch (err) {
+    self.postMessage({ type: "error", error: "importScripts failed: " + String(err) });
+    return;
+  }
+  if (typeof self.Rapfi !== "function") {
+    self.postMessage({ type: "error", error: "Rapfi factory missing after importScripts" });
+    return;
+  }
   self.Rapfi({
     locateFile: (url) => wasmDir + (/^rapfi.*\.data$/.test(url) ? "rapfi.data" : url),
     onReceiveStdout: onStdout,
@@ -165,11 +181,10 @@ function initEngine(wasmDir) {
     setStatus: (st) => {
       if (st) self.postMessage({ type: "status", text: st });
     },
-    wasmMemory: new WebAssembly.Memory({ initial: 1024, maximum: 8192, shared: false }),
   }).then((instance) => {
     inst = instance;
     inst.sendCommand("START 15");
-    inst.sendCommand("INFO max_memory 134217728");
+    inst.sendCommand("INFO max_memory 67108864");
     inst.sendCommand("INFO show_detail 3");
     self.postMessage({ type: "ready" });
   }).catch((err) => {
