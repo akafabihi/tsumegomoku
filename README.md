@@ -27,7 +27,7 @@ Then open `http://127.0.0.1:8765/trainer.html`. It automatically uses native Rap
 
 This project relies heavily on the work of the Gomoku/Renju engine community:
 
-- **Rapfi** (by Haobin Duan / `dhbloo` and contributors, GPL-3.0):
+- **Rapfi** (by Haobin Duan / dblue, [github.com/dotb1ue](https://github.com/dotb1ue), and contributors; see `engine/rapfi_release/AUTHORS`, GPL-3.0):
   - The **Rapfi 0.43.01** engine and **mix9svq NNUE** networks (`Rapfi/eval/mix9svqnnue.cpp` and `mix9svq*.bin.lz4`) power puzzle generation, cross-checking, live Multi-PV analysis, and browser WASM refutations (including the Emscripten WASM build and `gomoku-calculator` worker protocol).
   - Exact VCF/VCT puzzle verification and solution-tree generation are built directly on Rapfi's core board, pattern, and move-generation implementation (`Rapfi/game/board.cpp`, `Rapfi/game/pattern.cpp`, and `Rapfi/game/movegen.cpp`, including Renju forbidden-point detection).
 - **Pela 7.9** (by Petr Lastovicka, from **Piskvork** `source/pbrain/`):
