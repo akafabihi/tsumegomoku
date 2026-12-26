@@ -1,10 +1,10 @@
 # Tsumegomoku
 
-15×15 Gomoku & Renju tactical puzzle trainer powered by **Rapfi 0.43.01** (`mix9svq` NNUE) — runs **directly in the browser via WebAssembly** on GitHub Pages, or with **native multi-threaded Rapfi** locally via `serve.py`.
+15x15 Gomoku & Renju tactical puzzle trainer powered by **Rapfi 0.43.01** (`mix9svq` NNUE). It runs directly in the browser via WebAssembly (GitHub Pages / static HTTP), or with native multi-threaded Rapfi locally via `serve.py`.
 
 ## Quick start
 
-### 1. Browser / GitHub Pages (Rapfi WASM — zero install)
+### 1. Browser / GitHub Pages (Rapfi WASM, zero install)
 Deploy this repository with GitHub Pages (or run `python3 -m http.server 8000` in the repo root) and open `index.html`.
 - Automatically loads **Rapfi 0.43.01 WASM** (`rapfi-single-simd128` + `mix9svq` NNUE) in a Web Worker for wrong-move refutations and live Multi-PV analysis.
 
@@ -12,13 +12,27 @@ Deploy this repository with GitHub Pages (or run `python3 -m http.server 8000` i
 ```bash
 python3 serve.py
 ```
-Then open `http://127.0.0.1:8765/trainer.html`. Automatically uses native Rapfi (8 threads) and syncs progress to `trainer/progress.json`.
+Then open `http://127.0.0.1:8765/trainer.html`. It automatically uses native Rapfi (8 threads) and syncs your results to `trainer/progress.json`.
 
 ## Contents
-- `index.html` — Redirects to `trainer/trainer.html`
-- `trainer/trainer.html` — Lichess-style dark/light Gomoku & Renju puzzle trainer
-- `trainer/puzzles.js` — Verified exact VCF/VCT puzzles
-- `trainer/rules.js` — Freestyle / Standard / Renju rules
-- `trainer/rapfi_wasm.js` & `trainer/rapfi_worker.js` — Browser Rapfi WASM Web Worker client
-- `trainer/wasm/` — Rapfi 0.43.01 WASM binaries (`single-simd128`, `multi-simd128`) & `rapfi.data` (`mix9svq` NNUE)
-- `serve.py` & `engine/` — Local HTTP server + native Linux Rapfi binaries
+- `index.html`: redirects to `trainer/trainer.html`
+- `trainer/trainer.html`: Lichess-style dark/light Gomoku & Renju puzzle trainer
+- `trainer/puzzles.js`: verified exact VCF/VCT puzzles
+- `trainer/rules.js`: Freestyle, Standard, and Renju rules
+- `trainer/rapfi_wasm.js` & `trainer/rapfi_worker.js`: browser Rapfi WASM Web Worker client
+- `trainer/wasm/`: Rapfi 0.43.01 WASM binaries (`single-simd128`, `multi-simd128`) and `rapfi.data` (`mix9svq` NNUE)
+- `serve.py` & `engine/`: local HTTP server and native Linux Rapfi binaries
+
+## Acknowledgements & Credits
+
+This project relies heavily on the work of the Gomoku/Renju engine community:
+
+- **Rapfi** (by Haobin Duan / `dhbloo` and contributors, GPL-3.0):
+  - The **Rapfi 0.43.01** engine and **mix9svq NNUE** networks (`Rapfi/eval/mix9svqnnue.cpp` and `mix9svq*.bin.lz4`) power puzzle generation, cross-checking, live Multi-PV analysis, and browser WASM refutations (including the Emscripten WASM build and `gomoku-calculator` worker protocol).
+  - Exact VCF/VCT puzzle verification and solution-tree generation are built directly on Rapfi's core board, pattern, and move-generation implementation (`Rapfi/game/board.cpp`, `Rapfi/game/pattern.cpp`, and `Rapfi/game/movegen.cpp`, including Renju forbidden-point detection).
+- **Pela 7.9** (by Petr Lastovicka, from **Piskvork** `source/pbrain/`):
+  - Used during asymmetric self-play and puzzle-tree dataset generation to produce realistic, human-like tactical positions.
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** (or later, FSF-compatible). See [LICENSE](LICENSE) for the full license text.
